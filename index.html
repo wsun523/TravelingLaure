@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>猫屋</title>
+<title>旅行小尚</title>
 <style>
 /* VOICE: quiet, cosy, a toy you leave open on your phone
    IDEA: a dollhouse room seen through the screen like a window
@@ -108,9 +108,10 @@ const DECOR = {
   coffee:   { name: '咖啡机', rar: 2, desc: '臭猫，怎么又在熬夜！' },
   bunny:    { name: '兔子灯', rar: 2, desc: '咪咪，你可以做一只永远不长大的小猫咪。' },
   laptop:   { name: '华为笔记本', rar: 2, desc: '洋装穿在身，心是华为心' },
+  oven:     { name: '烤箱', rar: 2, desc: '厨神正在热身……' },
 };
 const DECOR_ORDER = Object.keys(DECOR);
-const RARE_DECOR = ['panda', 'gramo', 'painting', 'footbath', 'powder', 'cabinet', 'coffee', 'bunny', 'laptop'];
+const RARE_DECOR = ['panda', 'gramo', 'painting', 'footbath', 'powder', 'cabinet', 'coffee', 'bunny', 'laptop', 'oven'];
 const TIER_NAME = ['', '第一档', '第二档', '最高级'];
 const TABS = ['all', 'food', 'carry', 'ticket', 'luck'];
 const CAT_ORDER = ['food', 'carry', 'ticket', 'luck'];
@@ -276,11 +277,12 @@ const KINDS = {
   powder:  { w: 14, h: 6,  flat: true, surf: ['floor', 'loft'], solid: false, spot: [-26, 0], act: 'play', face: 1 },
   cabinet: { w: 30, h: 8,  surf: ['floor', 'loft'], solid: true,  spot: [-22, 2], act: 'gaze', face: 1 },
   coffee:  { w: 22, h: 6,  surf: ['floor', 'loft'], solid: true,  spot: [-20, 2], act: 'coffee', face: 1 },
+  oven:    { w: 26, h: 6,  surf: ['floor', 'loft'], solid: true,  spot: [-22, 2], act: 'cook', face: 1 },
   bunny:   { w: 24, h: 6,  surf: ['floor', 'loft'], solid: true,  spot: [-30, 0], act: 'play', face: 1 },
   laptop:  { w: 24, h: 6,  surf: ['floor', 'loft'], solid: true,  spot: [-22, 2], act: 'laptop', face: 1 },
 };
 const SPR = { // sprite top-left relative to the foot point
-  tank: [-19, -33], pinkbed: [-19, -25], basket: [-17, -27], bowls: [-27, -19], yarn: [-6, -9], panda: [-13, -30], gramo: [-14, -34], cola: [-5, -15], painting: [-18, -39], footbath: [-11, -21], powder: [-9, -10], cabinet: [-14, -45], coffee: [-13, -30], bunny: [-14, -23], laptop: [-13, -18],
+  tank: [-19, -33], pinkbed: [-19, -25], basket: [-17, -27], bowls: [-27, -19], yarn: [-6, -9], panda: [-13, -30], gramo: [-14, -34], cola: [-5, -15], painting: [-18, -39], footbath: [-11, -21], powder: [-9, -10], cabinet: [-14, -45], coffee: [-13, -30], oven: [-14, -26], bunny: [-14, -23], laptop: [-13, -18],
 };
 const SURF = {
   floor: { x0: -176, x1: 356, y0: 158, y1: 298, block: [[0, 140, 88, 208], [84, 196, 96, 214], [170, 196, 180, 214], [261, 196, 274, 214], [300, 116, 360, 179]], keep: [[28, 200, 66, 224], [312, 178, 342, 196]] },
@@ -552,6 +554,21 @@ function eatBowl() {                                              // Sam finishe
   S.bowl = { food: 'kibble', drink: 'water' }; checkAch(); save();
 }
 function keytap(o) { fx.push({ type: 'key', x: Math.round(o.x + rnd(-8, 8)), y: o.y - 6, t: 0, life: 0.45 }); }   // a key goes down: a tiny white blip on the keyboard
+const COOK_OK = 0.3, COOK_T = 4.6;                                 // chance that something edible comes out · how long it sizzles
+let cooking = null, roomShake = 0;                                     // the oven that is on (it glows) · screen shake after a bang
+function cookStart(o) { cooking = { o, until: performance.now() / 1000 + COOK_T + 0.3 }; sfxAt(o.x, 'fry', 0.5); }
+function cookPuff(o) { fx.push({ type: 'steam', x: o.x - 6 + Math.round(rnd(-4, 4)), y: o.y - 27, t: 0, life: 1.2, ph: rnd(0, 6) }); if (Math.random() < 0.5) fx.push({ type: 'spark', x: o.x - 8 + rnd(-5, 5), y: o.y - 20, vx: rnd(-10, 10), vy: rnd(-26, -14), t: 0, life: 0.6 }); }
+function cookOk(o, food) {                                           // it worked: the dish floats up and goes to the pantry (for the bowls)
+  cooking = null; S.pantry[food] = (S.pantry[food] || 0) + 1; stat('cook'); sfxAt(o.x, 'j_blue', 0.45);
+  fx.push({ type: 'dish', food, x: o.x - 12, y: o.y - 50, t: 0, life: 2.2 });
+  for (let i = 0; i < 6; i++) fx.push({ type: 'spark', x: o.x - 6 + rnd(-8, 8), y: o.y - 24, vx: rnd(-18, 18), vy: rnd(-30, -16), t: 0, life: 0.8, c: '#f0c44c' });
+}
+function cookBoom(o) {                                               // 炸厨房: a bang, a flash, black smoke; soot on the oven and on Sam
+  cooking = null; o.burnt = true; stat('burn'); sfxAt(o.x, 'boom', 0.6); if (inView(o.x)) roomShake = 0.35;
+  cat.soot = performance.now() / 1000 + 9;
+  fx.push({ type: 'flash', x: o.x - 2, y: o.y - 16, t: 0, life: 0.35 });
+  for (let i = 0; i < 12; i++) fx.push({ type: 'smoke', x: o.x - 2 + rnd(-10, 10), y: o.y - 18 + rnd(-6, 4), vx: rnd(-8, 8), vy: rnd(-16, -6), r: rnd(3, 6), t: -i * 0.04, life: rnd(1.6, 2.6) });
+}
 function brew(o) { sfxAt(o.x, 'coffee', 0.55); for (let i = 0; i < 7; i++) fx.push({ type: 'steam', x: o.x + 3 + Math.round(rnd(-2, 2)), y: o.y - 32, t: -i * 0.28, life: 1.3, ph: rnd(0, 6) }); }   // steam over the cup while the coffee is made
 function note(x, y) { fx.push({ type: 'note', x: Math.round(x), y: Math.round(y), t: 0, life: 1.8, c: pick(Object.values(KIND_COL)), dx: rnd(-6, 6) }); }
 
@@ -672,6 +689,12 @@ const B = {
       case 'bath': return goObj(o).concat(act('sit', rnd(4, 6), face, { every: 1.1, fn: () => worry(cat.x + face * 2, cat.y - 42) }), fn(() => manual && stat('bath')), act('idle', 1.2));
       case 'coffee': return goObj(o).concat(act('crouch', 0.4, face), fn(() => brew(o)), act('sit', 2, face),
         act('eat', rnd(3, 5), face, { every: 0.9, fn: () => heart(cat.x + face * 4, cat.y - 30) }), act('sit', 1.5, face));
+      case 'cook': {                                                 // 厨神: mostly it blows up; now and then something edible comes out
+        const ok = Math.random() < COOK_OK, food = pick(BOWL.food.slice(1)), floor = o.surf === 'floor';
+        return goObj(o).concat(act('crouch', 0.4, face), fn(() => cookStart(o)), act('sit', COOK_T, face, { every: 0.55, fn: () => cookPuff(o) }),
+          ok ? [fn(() => cookOk(o, food)), act('meow', null, face), act('sit', 3, face, { every: 0.8, fn: () => heart(cat.x + face * 6, cat.y - 30) })]
+             : [fn(() => cookBoom(o)), act('crouch', 0.25, -face), ...(floor ? [pounce()] : []), act('sit', rnd(4, 5), -face, { every: 1.1, fn: () => worry(cat.x - face * 2, cat.y - 42) })],
+          act('idle', 1.2)); }
       case 'laptop': {                                               // writing a song (notes float up) or working (keys clatter)
         const song = Math.random() < 0.5;
         return goObj(o).concat(act('sit', rnd(6, 9), face, { every: song ? 0.9 : 0.35, fn: () => { if (song) { note(o.x + rnd(-6, 6), o.y - 22); sfxAt(o.x, ['f_pluck_001', 'f_pluck_002'], 0.35, pick([0.84, 1, 1.12, 1.26, 1.5])); } else { keytap(o); sfxAt(o.x, ['f_click_002', 'f_click_003', 'f_click_004', 'f_click_005'], 0.3, rnd(0.9, 1.1)); } } }), act('idle', 1));
@@ -684,8 +707,8 @@ const B = {
 // ---------- sound: synthesized meows and two short original tunes for the CD player ----------
 let AC = null, SFXBUF = null; const RAW = {};                              // RAW: the effects' bytes, fetched during the loading bar
 // every sound effect lives in one file, audio/sfx.mp3, at these [start, length] in seconds
-const SFX_MAP = {"meow1":[0.3,1.4117],"meow2":[2.0117,2.1],"meow3":[4.4117,1.9],"mrrp":[6.6117,0.42],"mew2":[7.3317,0.42],"purr":[8.0517,5.6536],"purr2":[14.0053,8.3126],"hiss":[22.6179,0.6261],"click":[23.544,0.1882],"card":[24.0322,0.6891],"j_blue":[25.0213,0.4615],"j_purple":[25.7829,0.7972],"j_gold":[26.8801,0.9557],"j_egg":[28.1358,1.3873],"j_ach":[29.8231,0.9089],"f_drop_001":[31.032,0.1321],"f_drop_003":[31.464,0.1882],"f_drop_004":[31.9522,0.2838],"f_glass_004":[32.536,0.6923],"f_scratch_001":[33.5283,0.1393],"f_scratch_002":[33.9676,0.1393],"f_scratch_003":[34.4069,0.1234],"f_click_002":[34.8303,0.0116],"f_click_003":[35.142,0.0071],"f_click_004":[35.4491,0.0218],"f_click_005":[35.7708,0.0071],"f_pluck_001":[36.078,0.0995],"f_pluck_002":[36.4775,0.1617],"coffee":[37.4391,4.6],"eat":[42.8391,4.2],"d_meow1":[47.5391,0.68],"d_meow2":[48.7191,1.0],"d_meow3":[50.2191,0.68]};
-const SFX_NAMES = ['meow1', 'meow2', 'meow3', 'mrrp', 'mew2', 'purr', 'purr2', 'hiss', 'click', 'card', 'j_blue', 'j_purple', 'j_gold', 'j_egg', 'j_ach', 'f_drop_001', 'f_drop_003', 'f_drop_004', 'f_glass_004', 'f_scratch_001', 'f_scratch_002', 'f_scratch_003', 'f_click_002', 'f_click_003', 'f_click_004', 'f_click_005', 'f_pluck_001', 'f_pluck_002', 'coffee', 'eat', 'd_meow1', 'd_meow2', 'd_meow3'];   // + Kenney UI / card / jingle sounds (CC0)
+const SFX_MAP = {"meow1":[0.3,1.4117],"meow2":[2.0117,2.1],"meow3":[4.4117,1.9],"mrrp":[6.6117,0.42],"mew2":[7.3317,0.42],"purr":[8.0517,5.6536],"purr2":[14.0053,8.3126],"hiss":[22.6179,0.6261],"click":[23.544,0.1882],"card":[24.0322,0.6891],"j_blue":[25.0213,0.4615],"j_purple":[25.7829,0.7972],"j_gold":[26.8801,0.9557],"j_egg":[28.1358,1.3873],"j_ach":[29.8231,0.9089],"f_drop_001":[31.032,0.1321],"f_drop_003":[31.464,0.1882],"f_drop_004":[31.9522,0.2838],"f_glass_004":[32.536,0.6923],"f_scratch_001":[33.5283,0.1393],"f_scratch_002":[33.9676,0.1393],"f_scratch_003":[34.4069,0.1234],"f_click_002":[34.8303,0.0116],"f_click_003":[35.142,0.0071],"f_click_004":[35.4491,0.0218],"f_click_005":[35.7708,0.0071],"f_pluck_001":[36.078,0.0995],"f_pluck_002":[36.4775,0.1617],"coffee":[37.4391,4.6],"eat":[42.8391,4.2],"d_meow1":[47.5391,0.68],"d_meow2":[48.7191,1.0],"d_meow3":[50.2191,0.68],"fry":[51.6991,5.5],"boom":[57.6991,0.72]};
+const SFX_NAMES = ['meow1', 'meow2', 'meow3', 'mrrp', 'mew2', 'purr', 'purr2', 'hiss', 'click', 'card', 'j_blue', 'j_purple', 'j_gold', 'j_egg', 'j_ach', 'f_drop_001', 'f_drop_003', 'f_drop_004', 'f_glass_004', 'f_scratch_001', 'f_scratch_002', 'f_scratch_003', 'f_click_002', 'f_click_003', 'f_click_004', 'f_click_005', 'f_pluck_001', 'f_pluck_002', 'coffee', 'eat', 'd_meow1', 'd_meow2', 'd_meow3', 'fry', 'boom'];   // + Kenney UI / card / jingle sounds (CC0)
 const clk = () => sfx('click', 0.5);
 const inView = x => x > camX - 16 && x < camX + W + 16;
 const sfxAt = (x, n, vol, rate = 1) => inView(x) ? sfx(Array.isArray(n) ? pick(n) : n, vol, rate) : null;   // room sounds only when you can see them
@@ -695,7 +718,7 @@ function audioOn() {                                       // browsers only allo
   try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
   try { const s = AC.createBufferSource(); s.buffer = AC.createBuffer(1, 1, 22050); s.connect(AC.destination); s.start(0); } catch (e) {}   // a silent blip wakes it up
   if (AC.state !== 'running') AC.resume().catch(() => {});
-  (RAW.all ? Promise.resolve(RAW.all.slice(0)) : fetch('audio/sfx.mp3?v=3').then(r => r.arrayBuffer())).then(b => AC.decodeAudioData(b)).then(buf => { SFXBUF = buf; }).catch(() => {});
+  (RAW.all ? Promise.resolve(RAW.all.slice(0)) : fetch('audio/sfx.mp3?v=4').then(r => r.arrayBuffer())).then(b => AC.decodeAudioData(b)).then(buf => { SFXBUF = buf; }).catch(() => {});
 }
 function sfx(n, vol = 1, rate = 1, loop = false) {
   const seg = SFX_MAP[n]; if (!AC || !SFXBUF || !seg) return null;
@@ -747,7 +770,7 @@ function chooseNext() {
   if (ui === 'decor') return [...pathTo('tree'), act('sit', 3, 1)];
   const opts = [[B.wander, 24], [B.sit, 10], [B.idle, 10], [B.perch, 4], [B.loftStroll, 6], [B.litter, 4]];
   for (const o of placedObjs()) {
-    const w = { eat: 10, fish: 9, play: 9, sleep: 6, panda: 10, music: 7, cola: 8, admire: 6, bath: 6, gaze: 6, coffee: 7, laptop: 7 }[KINDS[o.kind].act] || 0;
+    const w = { eat: 10, fish: 9, play: 9, sleep: 6, panda: 10, music: 7, cola: 8, admire: 6, bath: 6, gaze: 6, coffee: 7, laptop: 7, cook: 4 }[KINDS[o.kind].act] || 0;
     if (w) opts.push([() => B.obj(o), w]);
   }
   if (stray.here && !stray.out) opts.push([() => { const sd = cat.x < stray.x ? -1 : 1; return goTo('floor', stray.x + sd * 26, Math.max(214, stray.y)).concat(act('sit', rnd(3, 5), -sd, { every: 0.8, fn: () => heart(cat.x - sd * 6, cat.y - 30) })); }, 8]);
@@ -935,6 +958,12 @@ function drawCat() {
   if (cat.face < 0) { ctx.translate(x, 0); ctx.scale(-1, 1); ctx.drawImage(im, f * 48, 0, 48, 48, -24, y - 48, 48, 48); }
   else ctx.drawImage(im, f * 48, 0, 48, 48, x - 24, y - 48, 48, 48);
   ctx.restore();
+  const head = { sit: [5, -23], idle: [10, -22] }[cat.anim];
+  if (cat.soot && performance.now() / 1000 < cat.soot && head) {       // blown up: grey soot on her white muzzle, fur standing up
+    const hx = x + cat.face * head[0], hy = y + head[1], fd = cat.face;
+    ctx.fillStyle = '#4a4246'; for (const [dx, dy] of [[0, 4], [2, 5], [3, 4], [1, 6], [0, 10], [2, 11]]) ctx.fillRect(hx + fd * dx, hy + dy, 1, 1);
+    ctx.fillStyle = P.out; for (const [dx, dy] of [[-3, -3], [-2, -4], [0, -3], [1, -5], [3, -3], [4, -4], [-1, -2], [2, -2]]) ctx.fillRect(hx + fd * dx, hy + dy, 1, 1);
+  }
 }
 // hi-res pictures laid over pixel sprites (rect in sprite pixels): the bear from the user's flag photo
 const OVER = { o_painting: { img: 'bear_hi', r: [7, 12, 22, 22] }, b_flag: { img: 'bear_hi', r: [10, 3, 19, 19] } };
@@ -952,6 +981,13 @@ function drawObj(o, alpha = 1) {
     if (S.bowl.food !== 'kibble') ctx.drawImage(IMG['wb_' + S.bowl.food], Math.round(o.x) - 22, Math.round(o.y) - 22);
     if (S.bowl.drink !== 'water') ctx.drawImage(IMG['wb_' + S.bowl.drink], Math.round(o.x) + 2, Math.round(o.y) - 21);
   }
+  if (o.kind === 'oven') {
+    const x = Math.round(o.x) - 14, y = Math.round(o.y) - 26, now = performance.now() / 1000;
+    if (cooking && cooking.o === o && now < cooking.until) { ctx.globalAlpha = alpha * (0.45 + 0.2 * Math.sin(now * 14)); R(x + 5, y + 8, 13, 7, '#ff8a3c'); ctx.globalAlpha = alpha * 0.8; R(x + 7, y + 12, 9, 1, '#ffd070'); ctx.globalAlpha = alpha; }
+    if (o.burnt) { ctx.globalAlpha = alpha * 0.85; ctx.fillStyle = '#2e2629';                      // soot: smudges on the body, a black streak up from the door
+      for (const [dx, dy, w, h] of [[5, 2, 4, 2], [12, 3, 5, 1], [3, 9, 2, 3], [20, 4, 3, 2], [8, 17, 6, 2], [18, 18, 3, 1], [10, -2, 3, 2], [6, -4, 2, 2], [14, -5, 2, 2]]) ctx.fillRect(x + dx, y + dy, w, h);
+      ctx.globalAlpha = alpha; }
+  }
   ctx.globalAlpha = 1;
 }
 function footprint(o, x, y, ok) {
@@ -960,7 +996,8 @@ function footprint(o, x, y, ok) {
   ctx.lineWidth = 1; ctx.strokeStyle = ok ? P.okEdge : P.noEdge; ctx.stroke();
 }
 function scene() {
-  ctx.save(); ctx.translate(-Math.round(camX), 0);
+  const sh = roomShake > 0 ? Math.round(rnd(-1.5, 1.5)) : 0, sv = roomShake > 0 ? Math.round(rnd(-1, 1)) : 0;
+  ctx.save(); ctx.translate(-Math.round(camX) + sh, sv);
   const objs = placedObjs().filter(o => !(drag && drag.obj === o));
   const catSurf = cat.away ? null : (cat.level === 'loft' ? 'loft' : cat.level === 'tree' ? 'tree' : 'floor');
   const under = (x, y) => x > LX0 - 4 && x < LX1 + 4 && y < POSTB + 2;
@@ -996,6 +1033,11 @@ function scene() {
     else if (p.type === 'key') { R(p.x, p.y - Math.floor(p.t * 8), 2, 1, P.white); }
     else if (p.type === 'drop') { R(Math.round(p.x + p.vx * p.t), Math.round(p.y + p.vy * p.t + 70 * p.t * p.t), 1, 2, '#8fd0dc'); }
     else if (p.type === 'steam') { ctx.globalAlpha = a * 0.85; const sx = Math.round(p.x + Math.sin(p.t * 5 + p.ph) * 1.5), sy = Math.round(p.y - p.t * 12); R(sx, sy, 3, 2, P.white); R(sx + 1, sy - 1, 1, 1, P.white); }
+    else if (p.type === 'spark') { R(Math.round(p.x + p.vx * p.t), Math.round(p.y + p.vy * p.t + 40 * p.t * p.t), 1, 1, p.c || '#ffb050'); }
+    else if (p.type === 'flash') { const k = p.t / p.life, rr = Math.round(6 + 18 * k); ctx.globalAlpha = 1 - k; ctx.fillStyle = '#fff3b0'; ctx.beginPath(); ctx.arc(p.x, p.y, rr, 0, 7); ctx.fill(); ctx.fillStyle = '#ff9a3c'; ctx.beginPath(); ctx.arc(p.x, p.y, rr * 0.6, 0, 7); ctx.fill(); }
+    else if (p.type === 'smoke') { const k = p.t / p.life; ctx.globalAlpha = Math.min(1, (1 - k) * 1.6) * 0.85; ctx.fillStyle = k < 0.35 ? '#3c3338' : k < 0.7 ? '#6b6168' : '#a39aa0'; ctx.beginPath(); ctx.arc(Math.round(p.x + p.vx * p.t), Math.round(p.y + p.vy * p.t), Math.round(p.r * (1 + k * 1.4)), 0, 7); ctx.fill(); }
+    else if (p.type === 'dish') { ctx.globalAlpha = Math.min(1, a * 3); const im = IMG['w_' + p.food]; if (im) ctx.drawImage(im, Math.round(p.x), Math.round(p.y - Math.min(p.t, 0.6) * 14)); }
+    else if (p.type === 'wipe') { const k = p.t / p.life; for (let i = 0; i < 4; i++) { const ang = i * 1.57 + k * 2; R(Math.round(p.x + Math.cos(ang) * (3 + k * 8)), Math.round(p.y + Math.sin(ang) * (3 + k * 6)), 1, 1, P.white); } }
     else if (p.type === 'anger') { const k = 1 + (p.t < 0.15 ? 1 : 0); art(ANGER, p.x - 3 - (k - 1), p.y - Math.floor(p.t * 4), '#d8394a'); if (k > 1) art(ANGER, p.x - 4, p.y - 1, '#ff6a6a'); }
     else if (p.type === 'worry') {                                   // a fretful scribble in a little white cloud over the head
       ctx.globalAlpha = Math.min(1, a * 3); const x = p.x - 6, y = p.y - Math.floor(p.t * 3);
@@ -1222,6 +1264,8 @@ const ACH = [                                                      // easiest fi
   { id: 'powder5', name: '晚安了晚安粉', cond: '让Sam玩五次晚安粉', ok: () => (S.stats.powder || 0) >= 5 },
   { id: 'paint5', name: '当代毕加索', cond: '让Sam欣赏五次熊猫挂画', ok: () => (S.stats.paint || 0) >= 5 },
   { id: 'litter10', name: '神秘出餐口', cond: '让Sam上十次厕所', ok: () => (S.stats.litter || 0) >= 10 },
+  { id: 'cook1', name: '天赋怪', cond: '第一次做饭成功', ok: () => (S.stats.cook || 0) >= 1 },
+  { id: 'burn1', name: '芝士失误', cond: '第一次做饭失败', ok: () => (S.stats.burn || 0) >= 1 },
   { id: 'pile6', name: '堆积如山', cond: '场景内堆满六个未开包裹', ok: () => (S.parcels || []).length >= 6 },
   { id: 'abroad', name: '精通六国语言', cond: '第一次去海外', ok: () => (S.stats.abroad || 0) >= 1 },
   ...['fest', 'offline', 'biz', 'gala', 'show', 'vlog', 'stream', 'paopao'].map(catAch),
@@ -1255,19 +1299,26 @@ function checkAch(quiet) {
   save();
 }
 const ACH_P = { x: 14, y: 24, w: 152, h: 276, cols: 5, gx: 17, gy: 40, step: 29 };
-const achSlot = i => [ACH_P.gx + (i % ACH_P.cols) * ACH_P.step, ACH_P.gy + Math.floor(i / ACH_P.cols) * ACH_P.step];
+const ACH_VIEW = [ACH_P.y + 12, ACH_P.y + 226];                    // the grid scrolls inside this band; the chosen one's name and condition stay below it
+let achScroll = 0;
+const achMax = () => Math.max(0, Math.ceil(ACH.length / ACH_P.cols) * ACH_P.step + ACH_P.gy - ACH_VIEW[1] + 4);
+const achSlot = i => [ACH_P.gx + (i % ACH_P.cols) * ACH_P.step, ACH_P.gy + Math.floor(i / ACH_P.cols) * ACH_P.step - Math.round(achScroll)];
 function drawAch() {
   ctx.fillStyle = 'rgba(60,30,40,.35)'; ctx.fillRect(0, 0, W, H);
   const { x, y, w, h } = ACH_P; panel(x, y, w, h);
   button(x + w - 20, y - 6, 18, 16, null, false); art(['#....#', '##..##', '.####.', '..##..', '.####.', '##..##', '#....#'], x + w - 14, y - 2, P.out);
+  ctx.save(); ctx.beginPath(); ctx.rect(x + 2, ACH_VIEW[0], w - 4, ACH_VIEW[1] - ACH_VIEW[0]); ctx.clip();
   ACH.forEach((a, i) => {
-    const [sx, sy] = achSlot(i), on = !!S.ach[a.id];
+    const [sx, sy] = achSlot(i), on = !!S.ach[a.id]; if (sy > ACH_VIEW[1] || sy + 28 < ACH_VIEW[0]) return;
     rbox(sx, sy, 28, 28, on ? P.cream : P.creamD, achSel === a.id ? P.pink : P.out);
     ctx.drawImage(IMG['a_' + a.id + (on ? '' : '_s')], sx + 6, sy + 6);
     if (on && a.tiers) { R(sx + 21, sy + 21, 6, 6, P.out); R(sx + 22, sy + 22, 4, 4, MEDAL_COL[achTier(a) - 1]); }   // a medal in the corner: bronze, silver, gold
   });
+  ctx.restore();
+  if (achMax() > 0) { const th = ACH_VIEW[1] - ACH_VIEW[0], bh = Math.max(12, th * th / (th + achMax())); R(x + w - 4, ACH_VIEW[0], 2, th, P.creamD); R(x + w - 4, ACH_VIEW[0] + Math.round((th - bh) * achScroll / achMax()), 2, Math.round(bh), P.creamDD); }
+  R(x + 8, ACH_VIEW[1] + 3, w - 16, 1, P.creamD);
   const a = ACH.find(z => z.id === achSel);
-  if (a) { const ty = ACH_P.gy + Math.ceil(ACH.length / ACH_P.cols) * ACH_P.step + 4; text(achName(a), x + 14, ty); text(achCond(a), x + 14, ty + 16, P.grey, FONT_S); }
+  if (a) { const ty = ACH_VIEW[1] + 9; text(achName(a), x + 14, ty); text(achCond(a), x + 14, ty + 16, P.grey, FONT_S); }
 }
 // ---------- the bowls: tap them to choose what goes in ----------
 const BOWL_P = { x: 14, y: 118, w: 152, h: 142 };
@@ -1295,7 +1346,17 @@ function drawBowl() {
 }
 function closeBowl() {
   ui = null; bowlPick = null;
-  if (bowlChanged) { bowlChanged = false; const o = placedObjs().find(z => z.kind === 'bowls'); if (o && !cat.away && !leaving) command(B.obj(o, true)); }   // she comes over to have it
+  if (bowlChanged) { bowlChanged = false; const o = placedObjs().find(z => z.kind === 'bowls');
+    if (o && stray.here && !stray.out && o.surf === 'floor') { treatStray(o); return; }               // 丢丢 is visiting: the treat is for her
+    if (o && !cat.away && !leaving) command(B.obj(o, true)); }   // she comes over to have it
+}
+function treatStray(o) {                                          // 丢丢 eats what was put out (and stays a little longer); Sam sits by, delighted
+  const sp = spotOf(o), f = sp.face || 1;
+  S.stray.until = Math.max(S.stray.until, Date.now() + 25000); save();
+  stray.cur = null;
+  stray.q = [sWalk(sp.x, sp.y), sFn(() => sfxAt(o.x, 'eat', 0.35)), sAct('eat', rnd(4, 5), f, { every: 0.9, fn: () => heart(stray.x + f * 5, stray.y - 28, 'diu') }),
+    sFn(() => { S.bowl = { food: 'kibble', drink: 'water' }; stat('treat'); save(); }), sAct('sit', rnd(3, 4), f)];
+  if (!cat.away && !leaving && !cat.hidden) command(goTo('floor', Math.max(-166, sp.x - f * 26), Math.max(214, Math.min(288, sp.y + 4))).concat(act('sit', rnd(5, 6), f, { every: 1, fn: () => heart(cat.x + f * 6, cat.y - 30) }), act('idle', 1)));
 }
 function tapBowl(x, y) {
   const { x: px, y: py, w, h } = BOWL_P;
@@ -1370,6 +1431,7 @@ function tapHelp(x, y) { const { x: px, y: py, w, h } = HELP_P; for (const [bx, 
 function tapAch(x, y) {
   const { x: px, y: py, w, h } = ACH_P;
   if (inBox(x, y, px + w - 20, py - 6, 18, 16) || !inBox(x, y, px, py, w, h)) { ui = null; return; }
+  if (y < ACH_VIEW[0] || y > ACH_VIEW[1]) return;
   ACH.forEach((a, i) => { const [sx, sy] = achSlot(i); if (inBox(x, y, sx, sy, 28, 28)) achSel = S.ach[a.id] ? a.id : null; });
 }
 // ---------- the game console: sam之家 (the family-tree game) opens over the room while Sam is travelling ----------
@@ -1730,7 +1792,7 @@ function tapMain(x, y) {
   if (inBox(x, y, ...GAME_BTN)) { clk(); if (S.travel) { openSamHome(); if (S.ach.net) stat('game'); } else { gameShake = 0.4; stat('net'); } return; }
   if (inBox(x, y, ...HELP_BTN)) { clk(); ui = 'help'; helpScroll = 0; return; }
   { const e = edgeAt(x, y); if (e) { clk(); camGoal = camClamp(Math.round(camX / 90) * 90 + e * 180); return; } }
-  if (inBox(x, y, ...ACH_BTN)) { clk(); ui = 'ach'; achSel = null; S.achNew = false; save(); return; }
+  if (inBox(x, y, ...ACH_BTN)) { clk(); ui = 'ach'; achSel = null; achScroll = 0; S.achNew = false; save(); return; }
   for (const b of BAR) if (inBox(x, y, b.x, b.y, b.w, b.h + 2)) {
     clk();
     if (b.id === 'bag') { if (S.travel) shakeT = 0.4; else { ui = 'bag'; } }
@@ -1765,6 +1827,7 @@ function tapMain(x, y) {
   }
   const o = objAt(x, y);
   if (o && o.kind === 'bowls') { ui = 'bowl'; bowlPick = null; bowlChanged = false; return; }
+  if (o && o.kind === 'oven' && o.burnt) { o.burnt = false; save(); clk(); for (let i = 0; i < 5; i++) fx.push({ type: 'wipe', x: o.x - 10 + i * 5, y: o.y - 18 + rnd(-4, 4), t: -i * 0.08, life: 0.6 }); return; }
   if (o && o.kind === 'gramo') { if (isPlaying(o)) { stopMusic(); return; } playMusic(o); command(B.obj(o, true)); return; }
   if (o) { sfx('mrrp', 0.5); command(B.obj(o, true)); return; }
   if (inR(x, y, [6, 112, 84, 206])) { command(B.perch()); return; }
@@ -1824,6 +1887,7 @@ cv.addEventListener('wheel', e => {
   const [x, y] = toRoom(e);
   if (ui === 'album' && y > ALB.wallY - 4) { e.preventDefault(); albumScroll = Math.max(0, Math.min(albumMax(), albumScroll + e.deltaY * 0.3)); return; }
   if (ui === 'bag' && !info && y > BAG.gridY - 2) { e.preventDefault(); bagScroll = Math.max(0, Math.min(bagMaxScroll(), bagScroll + e.deltaY * 0.3)); return; }
+  if (ui === 'ach') { e.preventDefault(); achScroll = Math.max(0, Math.min(achMax(), achScroll + e.deltaY * 0.3)); return; }
   if (ui === 'photo') { e.preventDefault(); const now = performance.now(); if (now - (window._pw || 0) > 300 && Math.abs(e.deltaX || e.deltaY) > 8) { window._pw = now; pagePhoto((e.deltaX || e.deltaY) > 0 ? 1 : -1); } return; }
   if (!ui || (ui === 'decor' && y < DEC.y)) { e.preventDefault(); camX = camClamp(camX + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 0.4); return; }
   if (ui === 'decor' && y >= DEC.y) { e.preventDefault(); decScroll = Math.max(0, Math.min(decMaxScroll(), decScroll + e.deltaY * 0.2)); return; }
@@ -1845,7 +1909,7 @@ cv.addEventListener('pointerdown', e => {
   }
   if (mapTouch.size > 1) { if (ptr) ptr.moved = true; cv.setPointerCapture(e.pointerId); return; }
   camGoal = null;
-  ptr = { x0: x, y0: y, moved: false, cam0: camX, scroll0: albumScroll, bag0: bagScroll, cx0: mview.cx, cy0: mview.cy };
+  ptr = { x0: x, y0: y, moved: false, cam0: camX, scroll0: albumScroll, bag0: bagScroll, ach0: achScroll, cx0: mview.cx, cy0: mview.cy };
   cv.setPointerCapture(e.pointerId);
   if (ui === 'decor' && !dInfo) {
     if (y >= DEC.y) {
@@ -1887,6 +1951,8 @@ cv.addEventListener('pointermove', e => {
     camX = camClamp(ptr.cam0 - (x - ptr.x0));
   } else if (ui === 'bag' && !info && ptr.y0 > BAG.gridY) {
     bagScroll = Math.max(0, Math.min(bagMaxScroll(), ptr.bag0 - (y - ptr.y0)));
+  } else if (ui === 'ach' && ptr.y0 > ACH_VIEW[0] && ptr.y0 < ACH_VIEW[1]) {
+    achScroll = Math.max(0, Math.min(achMax(), ptr.ach0 - (y - ptr.y0)));
   } else if (ui === 'album' && ptr.y0 > ALB.wallY) {
     const max = albumMax();
     albumScroll = Math.max(0, Math.min(max, ptr.scroll0 - (y - ptr.y0)));
@@ -1939,7 +2005,7 @@ function tick(ts) {
     if (cur.update(dt)) { cur = null; if (pending) { queue = pending; pending = null; } }
   }
   if (bgm && bgm.obj.placed && Math.random() < dt * 2.2) note(bgm.obj.x + 2 + rnd(-6, 6), bgm.obj.y - 30);   // notes float up while a song plays
-  fx.forEach(p => p.t += dt); fx = fx.filter(p => p.t < p.life);
+  fx.forEach(p => p.t += dt); fx = fx.filter(p => p.t < p.life); if (roomShake > 0) roomShake -= dt;
   if (pk) {
     pk.t += dt; if (pk.flipT >= 0) { pk.flipT += dt; if (pk.flipT >= 0.5) { pk.flipped = true; pk.flipT = -1; pk.revealT = pk.t;
       const t = TRIPS.find(z => z.id === pk.p.trip); if (t) sfx(['j_blue', 'j_purple', 'j_gold', 'j_egg'][KIND_RAR[t.kind] || 0], 0.55); } }
@@ -1965,7 +2031,7 @@ const EXTRA = [];
 for (const t of TRIPS) (t.photos || []).forEach((src, v) => EXTRA.push(load('p_' + t.id + '_' + v, src)));
 // official base maps (bzdt.ch.mnr.gov.cn), used whole and unaltered; missing files just keep the placeholder
 for (const [k, m] of Object.entries(MAPS)) if (m.file) EXTRA.push(load('map_' + k, m.file).then(() => { m.img = IMG['map_' + k]; }));
-EXTRA.push(fetch('audio/sfx.mp3?v=3').then(r => r.arrayBuffer()).then(b => { RAW.all = b; }));
+EXTRA.push(fetch('audio/sfx.mp3?v=4').then(r => r.arrayBuffer()).then(b => { RAW.all = b; }));
 function drawLoading() {
   if (booted) return;
   ctx.setTransform(K, 0, 0, K, 0, 0); ctx.fillStyle = '#4a2c33'; ctx.fillRect(0, 0, W, H);
