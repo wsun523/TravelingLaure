@@ -1128,7 +1128,7 @@ function drawInfo() {
 function polaroid(x, y, w, h, trip, isNew, v) {
   R(x + 1, y + h, w, 1, P.creamDD); rbox(x - 1, y - 1, w + 2, h + 2, P.white);
   const px0 = x + 3, py0 = y + 3, px1 = x + w - 3, py1 = y + h - 10;
-  const im = IMG['p_' + trip.id + '_' + (v || 0)];
+  const im = IMG['p_' + trip.id + '_' + (v || 0)]; if (!im) needPhoto(trip.id, v);
   if (im) {                                                     // the whole photo, never cropped
     ctx.save(); ctx.imageSmoothingEnabled = true;
     if (trip.scroll) ctx.drawImage(im, 0, 0, im.width, im.width * (py1 - py0) / (px1 - px0), px0, py0, px1 - px0, py1 - py0);   // the long strip: its first frame
@@ -1185,6 +1185,7 @@ function drawMap() {
   const [x0, y0, x1, y1] = ALB.map, m = curMap(), F = mapFrame();
   rbox(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2, P.paper);
   ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+  if (!m.img) { const k = Object.keys(MAPS).find(z => MAPS[z] === m); if (k) bgLoad('map_' + k, true); }
   if (m.img) {
     const [sx, sy] = F.toS(0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(m.img, sx, sy, m.iw * F.s, m.ih * F.s); ctx.imageSmoothingEnabled = false;
@@ -1559,7 +1560,7 @@ const CREDIT = { '9_0': '尚雯婕沉迷站', '9_1': '尚雯婕沉迷站', '13_1
   '4_0': '尚雯婕沉迷站', '8_0': '尚雯婕沉迷站', '12_0': '尚雯婕沉迷站', '38_0': '子夜', '51_2': '蓝妹子|尚雯婕', '93_1': '蓝妹子|尚雯婕', '97_0': '1ke_jianbao', '97_5': 'RieslingHert', '97_6': 'RieslingHert', '99_4': '局外紫薯', '101_1': '子夜', '105_0': '子夜', '116_0': '1ke_jianbao', '134_0': 'RieslingHert', '30_2': '尚雯婕沉迷站' };
 const capOf = t => t.caption || (t.city + '·' + KIND_NAME[t.kind] + '·' + t.text);   // no caption written: place · kind · name
 function photoBox(t, v) {
-  const im = IMG['p_' + t.id + '_' + (v || 0)]; if (!im) return { im: null, pw: 136, ph: 98, cw: 138, ch: 170 };
+  const im = IMG['p_' + t.id + '_' + (v || 0)]; if (!im) { needPhoto(t.id, v); return { im: null, pw: 136, ph: 98, cw: 138, ch: 170 }; }
   const a = im.width / im.height; let pw = 136, ph = Math.round(136 / a);
   if (ph > 168 && !t.scroll) { ph = 168; pw = Math.round(168 * a); }
   if (t.scroll) ph = 168;                                            // a long strip of photos: a window that scrolls down it
@@ -2024,13 +2025,37 @@ function fit() {
   K = Math.max(1, Math.ceil(css * (window.devicePixelRatio || 1))); cv.width = W * K; cv.height = H * K;
 }
 addEventListener('resize', fit); fit();
-// the loading bar: everything except the songs is downloaded before the room opens
+// the loading bar: only the room, the cats, the interface and the sounds are waited for (a few MB);
+// the travel photos and the maps come down in the background afterwards, the ones on screen first
 const LOAD = { done: 0, total: 0 }; let booted = false;
 const track = p => { LOAD.total++; return Promise.resolve(p).catch(() => {}).then(() => { LOAD.done++; }); };
 const EXTRA = [];
-for (const t of TRIPS) (t.photos || []).forEach((src, v) => EXTRA.push(load('p_' + t.id + '_' + v, src)));
-// official base maps (bzdt.ch.mnr.gov.cn), used whole and unaltered; missing files just keep the placeholder
-for (const [k, m] of Object.entries(MAPS)) if (m.file) EXTRA.push(load('map_' + k, m.file).then(() => { m.img = IMG['map_' + k]; }));
+const LATER = {};                                                  // name -> file, fetched after the room opens
+for (const t of TRIPS) (t.photos || []).forEach((src, v) => { LATER['p_' + t.id + '_' + v] = src; });
+// official base maps (bzdt.ch.mnr.gov.cn), used whole and unaltered; until one arrives the placeholder shows
+for (const [k, m] of Object.entries(MAPS)) if (m.file) LATER['map_' + k] = m.file;
+const bgl = { want: [], busy: new Set(), fails: {}, active: 0 };
+function bgLoad(name, front) {
+  if (IMG[name] || bgl.busy.has(name) || !LATER[name] || (bgl.fails[name] || 0) >= 3) return;
+  const i = bgl.want.indexOf(name); if (i >= 0) { if (!front) return; bgl.want.splice(i, 1); }
+  if (front) bgl.want.unshift(name); else bgl.want.push(name);
+  bgPump();
+}
+function bgPump() {
+  while (booted && bgl.active < 4 && bgl.want.length) {
+    const name = bgl.want.shift(); if (IMG[name] || bgl.busy.has(name)) continue;
+    bgl.busy.add(name); bgl.active++;
+    load(name, LATER[name]).then(() => { if (name.startsWith('map_')) MAPS[name.slice(4)].img = IMG[name]; }, () => { bgl.fails[name] = (bgl.fails[name] || 0) + 1; })
+      .then(() => { bgl.busy.delete(name); bgl.active--; bgPump(); });
+  }
+}
+const needPhoto = (id, v) => bgLoad('p_' + id + '_' + (v || 0), true);   // asked for on screen: jump the queue
+function bgStart() {                                               // what is likely to be looked at first goes first
+  for (const p of S.parcels || []) if (p.trip) bgLoad('p_' + p.trip + '_' + (p.v || 0));
+  for (const k of Object.keys(MAPS)) bgLoad('map_' + k);
+  for (const z of (S.shots || []).slice().reverse()) bgLoad('p_' + z.id + '_' + (z.v || 0));
+  for (const name of Object.keys(LATER)) bgLoad(name);
+}
 EXTRA.push(fetch('audio/sfx.mp3?v=4').then(r => r.arrayBuffer()).then(b => { RAW.all = b; }));
 function drawLoading() {
   if (booted) return;
@@ -2063,7 +2088,7 @@ Promise.all([
   ...[...FOODS, ...CARRY, ...TICKETS, ...LUCKS].map(k => load('b_' + k, 'img/ui/b_' + k + '.png')),
   (typeof FontFace !== 'undefined' ? new FontFace('CatRoomPixel', 'url(font/catroom-pixel.ttf)').load().then(f => document.fonts.add(f)).catch(() => {}) : Promise.resolve()),
   (typeof FontFace !== 'undefined' ? new FontFace('CatRoomPixelS', 'url(font/catroom-pixel-10.ttf)').load().then(f => document.fonts.add(f)).catch(() => {}) : Promise.resolve()),
-].concat(EXTRA).map(track)).then(() => { booted = true; requestAnimationFrame(tick); prefetchSong(); });
+].concat(EXTRA).map(track)).then(() => { booted = true; requestAnimationFrame(tick); prefetchSong(); bgStart(); });
 }
 </script>
 </body>
