@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>旅行小尚</title>
 <style>
 /* VOICE: quiet, cosy, a toy you leave open on your phone
@@ -12,7 +12,8 @@
    LAYOUT: one centred canvas, integer-crisp pixels at any size */
 :root{color-scheme:light dark}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;background:#4a3036;overflow:hidden}
+html,body{margin:0;height:100%;background:#4a3036;overflow:hidden;touch-action:none}
+body{position:fixed;inset:0}
 body{display:grid;place-items:center;touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none}
 canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;box-shadow:0 0 0 4px #2f1d22,0 18px 50px rgba(0,0,0,.35)}
 #samhome{position:fixed;z-index:50;background:#fdf6ec;box-shadow:0 0 0 2px #603838;border-radius:6px;overflow:hidden}
@@ -1398,13 +1399,16 @@ const SAVE_BTNS = [[HELP_P.x + 12, HELP_P.y + HELP_P.h - 26, 66, 16, '导出存�
 // save code: the whole save as text, to carry it to another browser or a new address
 const SAVE_TAG = 'SAMCAT1:';
 function saveCode() { save(); const b = new TextEncoder().encode(JSON.stringify(S)); let bin = ''; for (const c of b) bin += String.fromCharCode(c); return SAVE_TAG + btoa(bin); }
-function readCode(t) {
-  t = (t || '').replace(/\s+/g, ''); if (!t.startsWith(SAVE_TAG)) return null;
-  try { const bin = atob(t.slice(SAVE_TAG.length)), b = Uint8Array.from(bin, c => c.charCodeAt(0)), o = JSON.parse(new TextDecoder().decode(b)); return o && typeof o === 'object' && o.inv ? o : null; } catch (e) { return null; }
+function readCode(t) {                                            // tolerant: line breaks, spaces, a full-width colon, words around the code
+  t = (t || '').replace(/[\u200b-\u200d\ufeff]/g, '').replace(/SAMCAT1\s*[:：]/, SAVE_TAG);
+  const at = t.indexOf(SAVE_TAG); if (at < 0) return null; t = t.slice(at + SAVE_TAG.length);
+  const tryB64 = b64 => { try { const bin = atob(b64), b = Uint8Array.from(bin, c => c.charCodeAt(0)), o = JSON.parse(new TextDecoder().decode(b)); return o && typeof o === 'object' && o.inv ? o : null; } catch (e) { return null; } };
+  const clean = z => z.replace(/[^A-Za-z0-9+/=]/g, '');
+  return tryB64(clean(t.replace(/\s+/g, ''))) || tryB64(clean(t.trim().replace(/[\r\n\t]/g, '').replace(/ /g, '+'))) || tryB64(clean(t.trim().replace(/\s+\S*$/, '').replace(/\s+/g, '')));
 }
 function saveBox(mode) {
   const box = document.createElement('div'); box.id = 'savebox';
-  box.innerHTML = '<div class="sb"><div class="tt"></div><textarea spellcheck="false"></textarea><div class="msg"></div><div class="row"><button class="b2"></button><button class="b1"></button></div></div>';
+  box.innerHTML = '<div class="sb"><div class="tt"></div><textarea spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea><div class="msg"></div><div class="row"><button class="b2"></button><button class="b1"></button></div></div>';
   const tt = box.querySelector('.tt'), ta = box.querySelector('textarea'), msg = box.querySelector('.msg'), b1 = box.querySelector('.b1'), b2 = box.querySelector('.b2');
   const close = () => box.remove();
   b2.textContent = mode === 'out' ? '关闭' : '取消'; b2.onclick = close;
@@ -2019,12 +2023,24 @@ function tick(ts) {
   frameDraw();
   requestAnimationFrame(tick);
 }
-function fit() {
-  const s = Math.min(innerWidth / W, innerHeight / H) * 0.98, css = s >= 2 ? Math.floor(s) : s;
+let fitKey = '';
+function fit() {                                                   // some phone browsers report the wrong window size at first: take the smallest of what they say, and check again later
+  const vv = window.visualViewport, de = document.documentElement || {};
+  const vw = Math.min(innerWidth, de.clientWidth || innerWidth, vv ? vv.width * vv.scale : innerWidth);
+  const vh = Math.min(innerHeight, de.clientHeight || innerHeight, vv ? vv.height * vv.scale : innerHeight);
+  const s = Math.min(vw / W, vh / H) * 0.98, css = s >= 2 ? Math.floor(s) : s;
+  const key = css + ':' + (window.devicePixelRatio || 1); if (key === fitKey) return; fitKey = key;
   cv.style.width = W * css + 'px'; cv.style.height = H * css + 'px';
   K = Math.max(1, Math.ceil(css * (window.devicePixelRatio || 1))); cv.width = W * K; cv.height = H * K;
 }
+if (window.visualViewport) visualViewport.addEventListener('resize', fit);
+addEventListener('orientationchange', () => setTimeout(fit, 300)); addEventListener('pageshow', fit); setInterval(fit, 1000);
 addEventListener('resize', fit); fit();
+// phones: no pinch or double-tap zoom on the game (quick taps on Sam would otherwise zoom the page in and cut it off)
+document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+document.addEventListener('dblclick', e => { if (e.target === cv) e.preventDefault(); }, { passive: false });
+{ let lastEnd = 0; cv.addEventListener('touchend', e => { const now = Date.now(); if (now - lastEnd < 350) e.preventDefault(); lastEnd = now; }, { passive: false }); }
+cv.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 // the loading bar: only the room, the cats, the interface and the sounds are waited for (a few MB);
 // the travel photos and the maps come down in the background afterwards, the ones on screen first
 const LOAD = { done: 0, total: 0 }; let booted = false;
