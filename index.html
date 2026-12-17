@@ -1347,16 +1347,15 @@ function drawBowl() {
 function closeBowl() {
   ui = null; bowlPick = null;
   if (bowlChanged) { bowlChanged = false; const o = placedObjs().find(z => z.kind === 'bowls');
-    if (o && stray.here && !stray.out && o.surf === 'floor') { treatStray(o); return; }               // 丢丢 is visiting: the treat is for her
+    if (o && (cat.away || leaving)) { if (stray.here && !stray.out && o.surf === 'floor') treatStray(o); return; }   // Sam is out and 丢丢 is visiting: the treat is for her
     if (o && !cat.away && !leaving) command(B.obj(o, true)); }   // she comes over to have it
 }
-function treatStray(o) {                                          // 丢丢 eats what was put out (and stays a little longer); Sam sits by, delighted
+function treatStray(o) {                                          // 丢丢 eats what was put out (and stays a little longer)
   const sp = spotOf(o), f = sp.face || 1;
   S.stray.until = Math.max(S.stray.until, Date.now() + 25000); save();
   stray.cur = null;
   stray.q = [sWalk(sp.x, sp.y), sFn(() => sfxAt(o.x, 'eat', 0.35)), sAct('eat', rnd(4, 5), f, { every: 0.9, fn: () => heart(stray.x + f * 5, stray.y - 28, 'diu') }),
     sFn(() => { S.bowl = { food: 'kibble', drink: 'water' }; stat('treat'); save(); }), sAct('sit', rnd(3, 4), f)];
-  if (!cat.away && !leaving && !cat.hidden) command(goTo('floor', Math.max(-166, sp.x - f * 26), Math.max(214, Math.min(288, sp.y + 4))).concat(act('sit', rnd(5, 6), f, { every: 1, fn: () => heart(cat.x + f * 6, cat.y - 30) }), act('idle', 1)));
 }
 function tapBowl(x, y) {
   const { x: px, y: py, w, h } = BOWL_P;
@@ -1810,6 +1809,7 @@ function tapMain(x, y) {
     if (samCan) command([...goTo('floor', stray.x + sd * 24, Math.max(214, Math.min(288, stray.y))), act('sit', rnd(4, 5), -sd, { every: 0.7, fn: () => heart(cat.x - sd * 6, cat.y - 30) }), act('idle', 1)]);   // Sam runs over to play with her
     return;
   }
+  if ((cat.away || leaving) && stray.here && !stray.out) { const o = objAt(x, y); if (o && o.kind === 'bowls') { ui = 'bowl'; bowlPick = null; bowlChanged = false; } return; }   // Sam is out: the bowls are for 丢丢
   if (cat.away || leaving) return;
   if (!cat.hidden && Math.abs(x - cat.x) < 14 && y > cat.y - 28 && y < cat.y + 2) {
     const now = performance.now() / 1000;
