@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>sam之家</title>
+<style>
+:root{--bg:#fdf6ec;--card:#fff;--ink:#3b2f2f;--sub:#9a8a7a;--accent:#e86a5a;--accent2:#f4b860;--line:#d8c4aa;--good:#4f9a5f;--bad:#d0524c;--m:#dce9f7;--f:#fbe1e6}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{font-family:-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;background:#efe4d4;color:var(--ink);display:flex;justify-content:center;overflow:hidden}
+#app{width:100%;max-width:480px;height:100%;display:flex;flex-direction:column;position:relative;background:var(--bg);box-shadow:0 0 30px rgba(0,0,0,.08)}
+header{padding:12px 14px 8px;background:linear-gradient(#fff4e2,var(--bg));border-bottom:1px solid #f0e2cd}
+h1{font-size:18px;display:flex;align-items:center;justify-content:space-between}
+h1 small{font-size:12px;color:var(--sub);font-weight:normal}
+.stats{display:flex;gap:4px;margin-top:8px;flex-wrap:wrap}
+.chip{background:#fff;border-radius:999px;padding:3px 7px;font-size:11.5px;box-shadow:0 1px 2px rgba(0,0,0,.06);white-space:nowrap}
+.chip b{font-weight:600}
+.neg{color:var(--bad)}
+.bar{height:5px;background:#f0e2cd;border-radius:3px;margin-top:8px;overflow:hidden}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--bad),var(--accent2),var(--good));transition:width .4s}
+.treeArea{flex:1;position:relative;min-height:0}
+#treeWrap{position:absolute;inset:0;overflow:auto;-webkit-overflow-scrolling:touch}
+#tree{display:inline-block;min-width:100%;padding:18px 10px 40px;text-align:center}
+.tree ul{display:flex;justify-content:center;padding-top:18px;position:relative}
+.tree li{list-style:none;position:relative;padding:18px 4px 0;flex-shrink:0;display:flex;flex-direction:column;align-items:center}
+.tree li::before,.tree li::after{content:'';position:absolute;top:0;right:50%;border-top:2px solid var(--line);width:50%;height:18px}
+.tree li::after{right:auto;left:50%;border-left:2px solid var(--line)}
+.tree li:only-child::before,.tree li:only-child::after{display:none}
+.tree li:only-child{padding-top:0}
+.tree li:first-child::before,.tree li:last-child::after{border:0 none}
+.tree li:last-child::before{border-right:2px solid var(--line);border-radius:0 6px 0 0}
+.tree li:first-child::after{border-radius:6px 0 0 0}
+.tree ul ul::before{content:'';position:absolute;top:0;left:50%;border-left:2px solid var(--line);width:0;height:18px}
+.tree>ul{padding-top:0}
+.couple{display:flex;align-items:center;gap:2px;background:rgba(255,255,255,.55);border-radius:14px;padding:3px}
+.heart{font-size:12px}
+.card{width:58px;padding:5px 2px 4px;border-radius:12px;background:var(--card);box-shadow:0 1px 3px rgba(0,0,0,.1);cursor:pointer;transition:transform .15s}
+.card:active{transform:scale(.94)}
+.card.M{background:var(--m)}.card.F{background:var(--f)}
+.card.out{outline:2px dashed rgba(0,0,0,.12);outline-offset:-2px}
+.card.me{box-shadow:0 0 0 3px var(--accent2),0 2px 6px rgba(0,0,0,.15);position:relative}
+.card.me::after{content:'⭐';position:absolute;top:-8px;right:-6px;font-size:13px}
+.flow{font-size:10px;font-weight:700;line-height:12px;height:12px}
+.flow.pos{color:var(--good)}.flow.neg{color:var(--bad)}
+.chip .pos{color:var(--good)}.chip .neg{color:var(--bad)}
+.card.new{animation:pop .6s}
+.card.spot{position:relative;z-index:3;animation:spot 1s ease both;box-shadow:0 0 0 3px #ffd36b,0 0 20px rgba(255,180,60,.9)}
+@keyframes spot{0%{transform:scale(1)}25%{transform:scale(1.28) translateY(-8px)}50%{transform:scale(.94)}70%{transform:scale(1.12) translateY(-3px)}100%{transform:scale(1.06)}}
+.family{display:flex;align-items:flex-start;gap:1px}
+.col{display:flex;flex-direction:column;align-items:center}
+.sep{height:var(--cardH,84px);display:flex;align-items:center;font-size:12px;flex-shrink:0}
+.card.ghost{background:linear-gradient(#f1eefc,#e3ddf7);opacity:.85;animation:float 3s ease-in-out infinite}
+.card.ghost .ag{color:#7d6bb0}
+.haunt{display:flex;align-items:center;border:1.5px dashed #b9a6e6;border-radius:12px;padding:2px 2px 2px 0;margin-left:2px;background:rgba(240,235,255,.6)}
+.tangle path{fill:none;stroke:#9b85d6;stroke-width:1.8;stroke-linecap:round;stroke-dasharray:3 2;animation:tw 1.2s linear infinite}
+.tangle path+path{stroke:#c7b4f0;animation-direction:reverse}
+@keyframes tw{to{stroke-dashoffset:-10}}
+@keyframes float{50%{transform:translateY(-3px)}}
+.yard{display:flex;align-items:center;gap:2px;border:1.5px dashed #e4b8a0;border-radius:12px;padding:2px;margin-right:2px;background:rgba(255,240,230,.6)}
+.card.yk{position:relative}
+.card.yk::before{content:'🏮';position:absolute;top:-7px;left:-5px;font-size:11px}
+@keyframes pop{0%{transform:scale(.3)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+.av{font-size:28px;line-height:34px;height:34px}
+.av img{width:34px;height:34px;border-radius:50%;object-fit:cover}
+.nm{font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag{font-size:10px;color:var(--sub)}
+.zoom{position:absolute;right:10px;bottom:10px;display:flex;flex-direction:column;gap:6px;z-index:2}
+.zoom button{width:34px;height:34px;border-radius:50%;border:0;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15);font-size:18px;cursor:pointer}
+footer{padding:8px 12px calc(10px + env(safe-area-inset-bottom));background:#fff8ee;border-top:1px solid #f0e2cd;position:relative;z-index:12}   /* 事件弹窗出现时，底部按钮仍然能点 */
+#mask2{z-index:30}
+#lastLog{font-size:12px;color:var(--sub);min-height:18px;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btns{display:flex;gap:8px}
+.btn{border:0;border-radius:12px;padding:10px 12px;font-size:14px;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);cursor:pointer;color:var(--ink)}
+.btn.main{flex:1;background:linear-gradient(135deg,var(--accent),#f08a5d);color:#fff;font-size:16px;font-weight:600}
+.btn.on{background:var(--accent2);color:#fff}
+.btn:disabled{opacity:.45}
+.mask{position:absolute;inset:0;background:rgba(40,25,15,.45);display:flex;align-items:center;justify-content:center;z-index:10;padding:20px}
+.mask.hide{display:none}
+.sheet{background:#fff;border-radius:18px;width:100%;max-width:360px;max-height:85%;overflow:auto;padding:18px;animation:up .45s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes up{from{transform:translateY(40px) scale(.96);opacity:0}}
+.mask{animation:fadeIn .35s}
+@keyframes fadeIn{from{background:rgba(40,25,15,0)}}
+.sheet h2{font-size:17px;margin-bottom:10px}
+.sheet .txt{font-size:14px;line-height:1.7;white-space:pre-wrap;margin-bottom:14px}
+.sheet .choices{display:flex;flex-direction:column;gap:8px}
+.sheet .choices .btn{width:100%;text-align:center;background:#fdf1e3}
+.sheet .choices .btn.primary{background:var(--accent);color:#fff}
+.who{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.who .av{font-size:44px;height:auto;line-height:1}
+.who .av img{width:56px;height:56px}
+.kv{font-size:13px;color:var(--sub);line-height:1.6}
+.edit{display:flex;gap:6px;margin-top:8px}
+.edit input{flex:1;min-width:0;border:1px solid #e6d6c0;border-radius:8px;padding:7px 8px;font-size:13px}
+.lbl{font-size:12px;color:var(--sub);margin-top:10px}
+.log p{font-size:13px;line-height:1.6;padding:4px 0;border-bottom:1px dashed #f0e2cd}
+.log p span{color:var(--sub);margin-right:6px}
+.log p.big{color:var(--accent);font-weight:600}
+#toast{position:absolute;left:50%;top:90px;transform:translateX(-50%);background:rgba(59,47,47,.88);color:#fff;padding:8px 14px;border-radius:999px;font-size:13px;z-index:20;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90%;text-align:center}
+#toast.show{opacity:1}
+/* ⏳ 时间流逝 */
+#app{transition:background-color .8s}
+#app.s-spring{background:#fdf6ec}#app.s-summer{background:#fffaea}#app.s-autumn{background:#fbf0e4}#app.s-winter{background:#f3f4f8}
+.yeardots{display:flex;gap:4px;margin-top:7px;justify-content:center}
+.yeardots i{width:14px;height:5px;border-radius:3px;background:#efe2cf;transition:background .4s}
+.yeardots i.on{background:var(--accent2)}.yeardots i.now{background:var(--accent);transform:scaleY(1.4)}
+.chip.bump{animation:bump .5s}
+@keyframes bump{40%{transform:scale(1.12)}}
+.stamp{display:flex;justify-content:space-between;align-items:center;font-size:12px;margin:-4px 0 10px;color:var(--sub)}
+.stamp .tag{padding:2px 8px;border-radius:999px;color:#fff;font-weight:600}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1><span id="title">sam之家</span><small id="genInfo"></small></h1>
+    <div class="stats">
+      <span class="chip" id="cMonth">📅 第<b id="sYear">1</b>月 <span id="sSeason"></span></span>
+      <span class="chip" id="cMoney">💰 <b id="sMoney">0</b> <span id="sFlow"></span></span>
+      <span class="chip">👥 家族成员<b id="sPop">0</b>人</span>
+      <span class="chip" id="cHar">❤️ 和睦<b id="sHar">0</b></span>
+    </div>
+    <div class="bar"><i id="harBar"></i></div>
+    <div class="yeardots" id="yearDots" title="今年已经过去的月份"></div>
+  </header>
+  <div class="treeArea">
+    <div id="treeWrap"><div id="tree" class="tree"></div></div>
+    <div class="zoom"><button id="zIn">＋</button><button id="zOut">－</button><button id="zFit" title="适应屏幕">⤢</button></div>
+  </div>
+  <footer>
+    <div id="lastLog"></div>
+    <div class="btns">
+      <button class="btn" id="bLog">📜</button>
+      <button class="btn" id="bAuto">▶ 自动</button>
+      <button class="btn main" id="bNext">过一个月 ⏩</button>
+      <button class="btn" id="bMenu">⚙️</button>
+    </div>
+  </footer>
+  <div id="toast"></div>
+  <div class="mask hide" id="mask"><div class="sheet" id="sheet"></div></div>
+  <div class="mask hide" id="mask2"><div class="sheet" id="sheet2"></div></div>
+</div>
+
+<script>
+/* =====================================================================
+ *  换皮配置区 —— 想换人物、头像、名字、数值，改这里就行
+ * ===================================================================== */
+const CONFIG = {
+  title: 'sam之家',
+  yardName: '大平层',
+  ghost: { label: '女鬼', avatar: '👻', haunt: 2 },   // 和芝麻看对眼、却没能在一起的外遇会变成女鬼缠着芝麻：每个女鬼每满一年扣 haunt 点和睦
+  // 男主的外遇对象：按顺序出场，名字和头像由你来定；全部出场后不会再有新的外遇
+  // 每个人只有真正和男主在一起（住进大平层）才算出场过，之后不会再出现；没在一起的会反复出现，直到在一起为止。名字不会重复。
+  // 某个外遇自己也能发展外遇：写在她的 lovers 里（比如惠惠→萍萍）
+  // 外遇只通过“带对象回家”事件出场
+  //外遇有不同的触发事件，外遇之间也可以互动，待补充
+  // id 是给专属事件用的“代号”，改 name（显示的名字）不影响专属事件；别改 id
+  heroLovers: [
+    { id: 'wapian', name: '瓦片', avatar: '' },
+    { id: 'guamian', name: '挂面', avatar: '' },
+    { id: 'paomian', name: '泡面', avatar: '' },
+    { id: 'saner', name: '三儿', avatar: '' },
+    { id: 'vovo', name: 'vovo', avatar: '' },
+    { id: 'huihui', name: '惠惠', avatar: '', lovers: [ { id: 'pingping', name: '萍萍', gender: 'F', avatar: '' } ] },
+    // noKids: true = sam不会和这个人生孩子；目前这几个人先不出场（见下面的 showNoKidsLovers）
+    { id: 'liyang', name: '溧阳', avatar: '🐂', noKids: true },
+    { id: 'duidui', name: '堆堆', avatar: '🥈', noKids: true },
+    { id: 'zhudan', name: '煮蛋', avatar: '🥚', noKids: true },
+    { id: 'keji', name: '可吉', avatar: '🐕', noKids: true },   // 没有柯基专用 emoji，用 🐕 代替；也可以填柯基图片的链接
+  ],
+  showNoKidsLovers: false,         // false = 标了 noKids 的人先不出场；以后想让她们出场改成 true                         // 男主可以开大院：外来的人可能被收进大院，也能生孩子
+  // 外遇给男主生的孩子，默认名字从这个池子里随机抽（抽过的不会重复；抽完了就用普通名字库）。起名时仍可手动修改
+  loverKidNames: ['如影英文版', '0.4', '梦蝶', '墙', '无依之地英文版', '演唱会', '万古离歌', '小王子'],
+  // 开局两位主角：第一位是男主，第二位是女主（玩家扮演的角色）。avatar 可填 emoji（如 '🐴'）或图片地址（https://… 或 data:image/…）
+  // 留空 '' 则使用下面 avatars 里的默认头像（头像不会随年龄变化）
+  founders: [
+    { name: 'Sam', gender: 'F', age: 22, avatar: '' },   // 所有角色都是女性
+    { name: '芝麻', gender: 'F', age: 20, avatar: '🐴' },
+  ],
+  familySurname: '尚',            // 家族后代的姓
+  maleNames:   ['子轩','浩然','宇航','俊杰','明哲','一凡','思远','嘉豪','文博','天佑','承泽','景行','书言','怀瑾','知远','亦辰','沐阳','清和'],
+  femaleNames: ['雨涵','欣怡','诗琪','梓萱','可馨','若曦','语桐','思彤','佳琪','雅静','清欢','念安','映雪','晚晴','知意','星禾','安然','初夏'],
+  outsiderSurnames: ['王','李','张','陈','赵','周','吴','郑','孙','徐','何','高','宋','唐','许','沈'],
+  avatarByAge: false,              // false = 头像不随年龄变化，一直用 fixed 里的；改成 true 则按婴儿→小孩→成人→老人变化
+  avatars: {
+    fixed: { M: '🧑', F: '👩' },
+    baby: '👶',
+    child: { M: '👦', F: '👧' },
+    adult: { M: '👨', F: '👩' },
+    elder: { M: '👴', F: '👵' },
+  },
+  // ⏱ 游戏里每点一次“过一个月”就过去 1 个月；下面的收入、开销、概率都是“每月”的
+  startMoney: 100, startHarmony: 70,     // 钱变成负数 = 破产，游戏结束
+  samSalary: 30,                  // Sam 的初始月薪（每月进账）；事业事件会让它变化
+  salaryMax: 60,                  // Sam 月薪的上限（事业再顺也不会超过这个数）
+  kidCost: [3, 6],               // 每个新生儿每月的开销，出生时在这个范围里随机定下
+  loverCost: [3, 6],              // 每个住进大平层的外室每月的生活费，住进来时在这个范围里随机定下
+  passiveChance: 0.25,            // 每月发生一件“不用选择”的小事的概率
+  marryAge: 20, fertileMin: 20, fertileMax: 42, maxChildren: 4,
+  firstBabyMonth: 9,              // 开局第几个月起才可能有孩子出生
+  birthGap: 12,                   // 同一个人生完孩子后，至少隔几个月才会再生
+  birthChance: 0.09,              // 芝麻每月怀上 Sam 孩子的基础概率
+  loverBirthChance: 0.06,         // 外遇每月给 Sam 生孩子的基础概率
+  tryBabyBonus: 0.25, twinChance: 0.05,
+  harmonyDecay: 2,                // 每满一年，和睦自然下降多少（0 = 不会自己下降，只随事件变化）
+  loverWeight: 5,                 // “带对象回家”的出现权重（越大，外遇来得越频繁）；没有冷却，可能连着来也可能隔很久
+  eventChance: 0.45,              // 每月触发随机事件的概率
+  maxAge: 100,
+  matchCost: 20, tryBabyCost: 10,
+  autoSpeed: 1100,                // 自动模式每个月的间隔（毫秒）
+  spotMs: 1000,                   // 事件弹窗出现前，主要人物高亮停留的时间（毫秒）
+};
+
+/* =====================================================================
+ *  随机事件 —— 新增/修改事件就在这里
+ *  玩家只扮演女主（CONFIG.founders 里的第二位）。别人身上发生什么由系统随机决定，女主只能选择如何应对。
+ *  文案里可用：{me}=女主名 {p}=事件当事人 {ta}=当事人的他/她 {sp}=当事人配偶 {xxx}=setup 里生成的人或值
+ *  pick：随机选当事人（返回 null 表示当前不触发）
+ *  setup：生成配角，或掷骰决定当事人自己做了什么
+ *  text：事件描述，可以是字符串，也可以是 (p, x) => 字符串（根据随机结果显示不同文案）
+ *  choices：女主的选项；cond 决定是否显示；run 执行效果并返回结果文案
+ *  chg(金钱, 和睦) 修改数值，并在文案后自动附上变化
+ * ===================================================================== */
+const EVENTS = [
+  {
+    id: 'match', title: '💕 带对象回家', weight: CONFIG.loverWeight,   // Sam 把外遇名单里的人带回家（外遇只从这个事件出场）
+    pick: () => { const h = sam(); return h && nextLover() ? h : null; },
+    setup: p => { const m = loverFor(p); return { mate: m, mateAge: m.age }; },
+    text: '{p}带回来一位对象{mate}（{mateAge}岁），说想试试多人。\n{me}怎么看？',
+    choices: [
+      { label: '点头同意', primary: true, run: (p, x) => { addYard(p, x.mate); return '{mate}搬进大平层，她们的感情开始升温！' + chg(-10, 5); } },
+      { label: '坚决反对', run: (p, x) => {
+          if (Math.random() < 0.4) { addYard(p, x.mate); return '{p}看着你，沉默，几天之后开始在外面和{mate}偷偷见面，夜不归宿……最后还是把她接进了大平层。' + chg(0, -12); }
+          return '{p}立刻和{mate}分手了，好几天没敢跟{me}说话。' + chg(0, -5); } },
+    ],
+  },
+  {
+    id: 'sick', title: '🤒 突发疾病', weight: 2,
+    pick: () => sam(),   // 双人事件：固定是 Sam 和芝麻
+    text: '{p}突然病倒了，医生说需要尽快治疗。',
+    choices: [
+      { label: '花钱治疗（💰40）', primary: true, cond: () => G.money >= 40, run: () => '家里挣大钱的女人不能倒下，你果断掏钱，经过治疗，{p}康复了。' + chg(-40, 5) },
+      { label: '病弱的样子daisuki！', run: p => '{me}陶醉地欣赏着{p}的病容，被{p}虚弱地大骂了一顿……结果{p}竟然气好了！' + chg(0, -5) },
+    ],
+  },
+  {
+    id: 'windfall', title: '🧧 意外之财', weight: 2,
+    pick: () => sam(),
+    setup: () => ({ amt: ri(30, 80) }),
+    text: '{p}买彩票中了{amt}块钱，交给{me}处理。',
+    choices: [
+      { label: '全家下馆子', primary: true, run: (p, x) => '一起去吃了顿八宝鸭，你把最大的鸭腿夹给了{p}，一家人其乐融融。' + chg(Math.floor(x.amt / 2), 10) },
+      { label: '存起来', run: (p, x) => '你们家风勤俭节约，{me}把钱存进了家里的账户。' + chg(x.amt, 0) },
+      { label: '全部买馒头哄老公开心', cond: () => isMyHusband(hero()) && hero().alive, run: () => '{me}把{amt}块钱全换成了馒头，{hus}抱着一大袋馒头笑得合不拢嘴。' + chg(0, 12) },
+    ],
+  },
+  {
+    id: 'promotion', title: '📈 公务员的任务', weight: 2,
+    pick: () => origSam() && hero().age >= 25 ? hero() : null,   // Sam 的事业事件
+    setup: () => ({ go: Math.random() < 0.6 }),
+    text: (p, x) => x.go
+      ? '{p}接到了一个对外交流的官方通告。{p}已经答应了。'
+      : '{p}接到了一个对外交流的官方通告，但{p}推掉了。',
+    choices: [
+      { label: '支持{ta}', primary: true, cond: (p, x) => x.go, run: p => '{p}去了外地，你在大平层里守寡。' + chg(70, -5) },
+      { label: '闹别扭', cond: (p, x) => x.go, run: p => Math.random() < 0.4 ? '{p}最后留了下来，陪你玩低温蜡烛。' + chg(0, -5) : '{p}还是走了，还撂下狠话说不和你视频报备了。' + chg(70, -15) },
+      { label: '可惜了', cond: (p, x) => !x.go, run: () => '{me}心里有点可惜，吃不到穿正装的{p}了。' + chg(0, -2) },
+      { label: '支持{ta}的决定', primary: true, cond: (p, x) => !x.go, run: p => '{p}很感激你的理解，在大平层专心陪你玩低温蜡烛。' + chg(0, 8) },
+    ],
+  },
+  
+  {
+    id: 'quarrel', title: '💢 家庭矛盾', weight: 2,
+    pick: () => sam(),
+    text: '{p}因为一点小事和{me}吵了起来。',
+    choices: [
+      { label: '主动道歉', primary: true, run: p => '{me}先把自己哄好了，又去把{p}哄好了，两人和好如初。' + chg(0, 8) },
+      { label: '冷脸洗内裤', run: p => '大平层里好几天没人说话……' + chg(0, -12) },
+      { label: '离婚！', cond: () => G.harmony < 40, run: () => { heroDivorce(); return '{me}一气之下和{p}离了婚。'; } },
+    ],
+  },
+  {
+    id: 'kidsQuarrel', title: '💢 小两口吵架', weight: 1,   // 后辈夫妻之间的事，芝麻只是劝不劝
+    off: true,   // 后辈暂时不结婚，先关闭
+    pick: () => one(marriedBlood().filter(p => !isMyHusband(p))),
+    text: '{p}和{sp}大吵了一架，闹到了{me}这里。',
+    choices: [
+      { label: '去劝和', primary: true, run: () => '{me}小三癖发作，两边说和，小两口和好了，又开始卿卿我我。' + chg(0, 6) },
+      { label: '不管', run: () => '两人冷战了好些天，你心中窃喜，乘机睡了老公几次。' + chg(0, -6) },
+    ],
+  },
+  {
+    id: 'invest', title: '🍳 厨房风波', weight: 1,
+    pick: () => sam(),
+    text: '{p}想在家里大展厨艺，还说自己是盖世厨神。',
+    // 结果随机：做成了加和睦，搞砸了扣钱
+    choices: [
+      { label: '支持', run: () => {
+          const r = Math.random();
+          if (r < 0.5) return '用现成的饼底烤了披萨，大获成功！' + chg(0, 8);
+          if (r < 0.8) return '平底锅被煎坏了……' + chg(-ri(15, 30), -3);
+          return '厨房炸了！！！' + chg(-ri(50, 80), -8); } },
+      { label: '反对', primary: true, run: () => {
+          if (Math.random() < 0.4) return Math.random() < 0.5 ? '{p}不服气，偷偷做了一道啤酒鱼，竟然很好吃！' + chg(0, 3) : '{p}不服气，偷偷试着烧菜，结果在切鸡肉的时候把菜刀砍坏了……' + chg(-ri(10, 25), -8);
+          return '{p}听了{me}的话，没有尝试，但是心里很不服气。' + chg(0, -2); } },
+    ],
+  },
+  
+  {
+    id: 'yardfight', title: '🏮 ' + CONFIG.yardName + '风波', weight: 2,
+    pick: () => hero().alive ? one(yardOf(hero()).filter(q => q.alive)) : null,
+    text: '{hus}的' + CONFIG.yardName + '里，{p}处处和{me}作对，还在{hus}面前告了{me}一状。',
+    choices: [
+      { label: '忍一时风平浪静', primary: true, run: () => '毕竟{hus}平等地爱着所有人，乃至路边的小狗，{me}原谅了她。' + chg(0, -5) },
+      { label: '闹到{hus}那里', run: p => {
+          if (Math.random() < 0.5) { kickYard(p); return '{hus}不敢不听你的，把{p}送出了' + CONFIG.yardName + '。' + chg(0, -3); }
+          return '{hus}喜新厌旧，竟然护着{p}，{me}心寒了。' + chg(0, -15); } },
+      { label: '离婚！', run: () => { heroDivorce(); return '{me}收拾东西，和{hus}离了婚。'; } },
+    ],
+  },
+  {
+    id: 'loverAffair', title: '🫣 ' + CONFIG.yardName + '里的秘密', weight: 2,
+    pick: () => hero().alive ? one(yardOf(hero()).filter(q => q.alive && nextSubLover(q))) : null,
+    setup: p => ({ sub: subLoverFor(p) }),
+    text: '{me}撞见{p}在外面和{sub}约会，两人看起来关系不一般……',
+    choices: [
+      { label: '告诉{hus}', run: (p, x) => {
+          if (Math.random() < 0.5) { kickYard(p); return '{hus}感到无语，把{p}请出了' + CONFIG.yardName + '。' + chg(0, 5); }
+          addYard(p, x.sub); return '{hus}根本不在乎，甚至邀请{sub}跟着{p}一起住进' + CONFIG.yardName + '。' + chg(0, -5); } },
+      { label: '替{p}保密', primary: true, run: (p, x) => { addYard(p, x.sub); return '{sub}悄悄住进了' + CONFIG.yardName + '，{p}欠了{me}一个人情。' + chg(0, 3); } },
+      { label: '装作没看见', run: (p, x) => {
+          if (Math.random() < 0.5) return '{me}专注老公，什么都没说，{p}和{sub}好像也没再见面。';
+          addYard(p, x.sub); return '没过多久，{sub}就住进了' + CONFIG.yardName + '。' + chg(0, -3); } },
+    ],
+  },
+  {
+    id: 'sneak', title: '🌙 深夜偷情', weight: 3,
+    pick: () => sam() ? one(yardOf(sam()).filter(q => q.alive)) : null,
+    text: '半夜，{hus}以为{me}睡着了，蹑手蹑脚地溜进了{p}的房间……被起夜的{me}撞了个正着。',
+    choices: [
+      { label: '装睡', primary: true, run: p => { if (noKids(p)) return '{me}善解人意地回到床上，假装什么都没看见。' + chg(0, -5);
+          p.boost = true; return '{me}善解人意地回到床上，假装什么都没看见。这个月{p}怀上{hus}孩子的可能性大增……' + chg(0, -5); } },
+      { label: '敲门打断', run: () => '{me}气笑了，“咚咚”敲了两下门，{hus}灰溜溜地回来了。' + chg(0, -3) },
+      { label: '第二天阴阳怪气', run: () => '早饭桌上，{me}句句夹枪带棒，还不允许她吃馒头，{hus}全程埋头喝粥。' + chg(0, -8) },
+    ],
+  },
+  {
+    id: 'askdivorce', title: '📝 离婚协议', weight: 10,
+    pick: () => G.harmony <= 0 && sam() ? hero() : null,   // 和睦降到 0 时立刻弹出（见 runQueue）
+    text: '家里的气氛降到了冰点，{p}把一份离婚协议放在了{me}面前。',
+    choices: [
+      // 只有两个选项；钱不到 500 时只能离婚
+      { label: '花钱劝和（💰500）', primary: true, cond: () => G.money >= 500, run: () => '{me}包下了楼下早餐店的馒头做成花束，{p}心花怒放，收回了协议。' + chg(-500, 25) },
+      { label: '离婚', run: () => { heroDivorce(); return '{me}想听《The One That Ran Away2》了，最终签了字。'; } },
+    ],
+  },
+  {
+    id: 'crisis', title: '💔 感情危机', weight: 8,
+    // 闹分手的一方固定是 Sam，另一方是大平层里的某个外遇；家里不和（和睦<25）时才会触发
+    pick: () => sam() && G.harmony < 25 ? one(yardOf(sam()).filter(q => q.alive)) : null,
+    text: '大平层里长期不和，{hus}和{p}闹着要分手。',
+    choices: [
+      { label: '出钱劝和（💰30）', primary: true, cond: () => G.money >= 30, run: p => '你不希望你的cp闹掰，一番苦劝，两人决定再试一次。' + chg(-30, 25) },
+      { label: '尊重她们的决定', run: p => { kickYard(p); return '{hus}与{p}分手了，{p}搬出了' + CONFIG.yardName + '，你趁虚而入。' + chg(0, 10); } },
+    ],
+  },
+
+  /* ---------- 👻 女鬼事件：只有你身边有女鬼时才会出现 ----------
+   * 文案里 {p} = 这个女鬼，{hus} = 丈夫，{me} = 你 */
+  {
+    id: 'ghost_cry', title: '👻 绿茶鬼', weight: 2,
+    pick: () => myGhost(),
+    text: '半夜，{p}飘在{me}床头幽怨地哭，{hus}在旁边睡得正香。',
+    choices: [
+      { label: '陪她聊到天亮', primary: true, run: () => '{me}和{p}聊了一整夜原生家庭，第二天顶着黑眼圈被{hus}问东问西。' + chg(0, -3) },
+      { label: '蒙上被子装睡', run: () => '{p}在你耳边断断续续吟唱到天亮，{me}和{hus}都没睡好。' + chg(0, -5) },
+    ],
+  },
+  {
+    id: 'ghost_jealous', title: '👻 女鬼吃醋', weight: 2,
+    pick: () => sam() ? myGhost() : null,
+    text: '{me}和{hus}正在卿卿我我，房间里的灯突然一闪一闪，{p}幽幽地飘在天花板上。',
+    choices: [
+      { label: '不管她，继续', run: () => Math.random() < 0.5
+          ? '{p}冷冷地注视了你好一会儿，自己飘走了，{me}和{hus}继续办正事。' + chg(0, 5)
+          : '{p}把衣柜门砸得砰砰响，{hus}吓得裹紧阿贝贝一晚上没敢关灯。' + chg(0, -6) },
+      { label: '先去哄她', primary: true, run: () => '{me}好说歹说把{p}哄走了，回来时{hus}已经背过身睡着了。' + chg(0, -3) },
+    ],
+  },
+  {
+    id: 'ghost_dream', title: '👻 托梦', weight: 1,
+    pick: () => sam() ? myGhost() : null,
+    text: '{p}托梦给{me}，说你和{hus}走得太近了，她要去捅死{hus}。',
+    choices: [
+      { label: '极力阻止', primary: true, run: () => {
+          if (Math.random() < 0.5) { G.ending = 'death'; return '{p}脸色阴沉，扑上来先把你捅死了。'; }   // 进入死亡结局
+          return '你好说歹说，最后承诺给她烧一百份八宝鸭，{p}这才作罢。' + chg(-100, 0); } },
+      { label: '一拍即合', run: () => { G.ending = 'unknown'; return '{me}早就看{hus}不顺眼了，欣然同意，结果{p}一去不复返，{hus}也没有回来。'; } },   // 进入未知结局
+    ],
+  },
+  {
+    id: 'ghost_exorcise', title: '👻 请大师', weight: 1,
+    pick: () => G.money >= 100 ? myGhost() : null,
+    text: '{hus}受不了家里天天闹鬼，提议请个大师来驱赶{p}。',
+    choices: [
+      { label: '请（💰100）', run: p => {
+          if (Math.random() < 0.6) { p.left = true; return '大师念了三天经，{p}终于被烦跑了，家里清静了。' + chg(-100, 6); }
+          return '大师被{p}吓得连夜跑了，钱也没退……' + chg(-100, -4); } },
+      { label: '舍不得她', primary: true, run: () => '{me}拦住了{hus}，{p}笑眯眯地飘在主卧里。' + chg(0, -4) },
+    ],
+  },
+
+  /* ---------- 🏮 外遇专属事件：只有这个人住在大平层里时才会出现 ----------
+   * pick: () => lover('id')  —— id 对应上面 heroLovers 里的 id
+   * 文案里 {p} = 这个外遇本人，{hus} = Sam，{me} = 芝麻
+   * 这些都是占位内容，换成你自己的梗就行 */
+  // 💘 看对眼：除惠惠以外的外遇，都可能和芝麻看对眼
+  //   · 在一起但继续和 Sam 过 → 和睦大降，那个外遇变成女鬼，留在大平层里缠着芝麻（每月扣和睦）
+  {
+    id: 'crushOnMe', title: '💘 看对眼', weight: 1,
+    pick: () => sam() ? one(yardOf(sam()).filter(q => q.alive && loverId(q) !== 'huihui')) : null,
+    text: '{p}最近总是偷偷看{me}。今天趁{hus}不在，{p}红着脸说：其实我喜欢的是你。',
+    choices: [
+      { label: '拒绝她', primary: true, run: () => '{me}假装没听懂，{p}失落地回了房间。' + chg(0, -2) },
+      { label: '在一起，但继续和{hus}过', run: p => { ghostify(p); return '{me}和{p}偷偷在一起了，可日子还得和{hus}过下去……{p}因爱生恨，化作' + CONFIG.ghost.label + '，整天缠着{me}。' + chg(0, -25); } },
+    ],
+  },
+
+  // —— 瓦片 ——
+  {
+    id: 'wapian_bday', title: '🎂 瓦片的生日', weight: 1,
+    pick: () => lover('wapian'),
+    text: '{p}过生日，{hus}张罗着要在大平层给她办惊喜派对。',
+    choices: [
+      { label: '一起张罗（💰30）', primary: true, cond: () => G.money >= 30, run: () => '{hus}找借口把{p}支出去，你们偷偷在她房间里挂满气球和玩具，派对办得热热闹闹。' + chg(-30, 5) },
+      { label: '借口加班躲出去', run: () => '{me}在麦当劳坐到半夜，回家时派对已经散了。' + chg(0, -4) },
+    ],
+  },
+  {
+    id: 'wapian_loan', title: '💸 瓦片借钱', weight: 1,
+    pick: () => G.money >= 40 ? lover('wapian') : null,
+    text: '{p}说最近手头紧，想从家里借一笔钱。',
+    choices: [
+      { label: '借给她（💰40）', run: () => Math.random() < 0.6
+          ? '{p}拿这笔钱在外面开银趴，还邀请你也来参加，不带{hus}玩。' + chg(-40, 6)
+          : '{p}转头就走，第二天凌晨满身口红印地回来，闭口不谈还钱的事……' + chg(-40, -4) },
+      { label: '不借', primary: true, run: () => '{p}转头去找{hus}要钱，{hus}人傻钱多，偷偷从家里拿了钱给她。' + chg(-25, -5) },
+    ],
+  },
+
+  // —— 挂面 ——
+  {
+    id: 'guamian_cook', title: '🐹 挂面养宠物', weight: 1,   // 没有荷兰猪 emoji，用仓鼠 🐹 代替
+    pick: () => lover('guamian'),
+    text: '{p}想养一只荷兰猪。',
+    choices: [
+      { label: '同意（💰20）', primary: true, cond: () => G.money >= 20, run: () => '{p}抱回来一只荷兰猪，整个大平层都被萌化了。' + chg(-20, 5) },
+      { label: '我也要养一只（💰40）', cond: () => G.money >= 40, run: () => Math.random() < 0.5
+          ? '两只荷兰猪成了好朋友，你和{p}也跟着亲近了不少。' + chg(-40, 6)
+          : '两只荷兰猪一见面就打了起来，你和{p}也吵了起来……' + chg(-40, -4) },
+      { label: '不行，家里够乱了', run: () => '{p}委屈巴巴地去找{hus}，{hus}瞪了{me}一眼。' + chg(0, -4) },
+    ],
+  },
+  {
+    id: 'guamian_job', title: '👑 挂面上位', weight: 1,
+    pick: () => lover('guamian'),
+     text: '家庭聚餐上，{p}当众宣布自己才是{hus}最爱的人。',
+    choices: [
+      { label: '这能忍？', primary: true, run: () => Math.random() < 0.6
+          ? '你当众回怼，{p}开始和你对骂，{hus}懵逼地不敢说话。' + chg(0, -6)
+          : '{hus}立刻对所有人说你们都是我最爱的人，被所有人一起臭骂了，饭局不欢而散。' + chg(0, -10) },
+      { label: '一笑置之', run: () => '{me}觉得自己骂不过挂面，笑而不语。' + chg(0, -2) },
+    ],
+  },
+
+  // —— 泡面 ——
+  {
+    id: 'paomian_night', title: '🍲 深夜食堂', weight: 1,
+    pick: () => lover('paomian'),
+    text: '{p}半夜在厨房煮夜宵，香味飘满整个大平层，{hus}闻着味就去了。',
+    choices: [
+      { label: '也去蹭一碗', primary: true, run: () => '三个人围着锅吃到凌晨，竟然有点温馨，还约好了下次继续。' + chg(0, 5) },
+      { label: '拉掉电闸', run: () => '大平层一片漆黑，{hus}摸黑摔了一跟头。' + chg(0, -5) },
+    ],
+  },
+  {
+    id: 'paomian_shop', title: '🎤 外放风波', weight: 1,
+    pick: () => lover('paomian'),
+    text: '你不小心外放了《我想我是你的女人》，{p}翻了一个大白眼。',
+    choices: [
+      { label: '直接开串', primary: true, run: () => Math.random() < 0.5
+          ? '{me}拿出麦克风直接开唱，被{p}追着打了一整天。' + chg(0, -5)
+          : '{me}跑去对{hus}唱这首歌，被混合双打了……' + chg(0, -8) },
+      { label: '怂了', run: () => '{me}默默调低音量，无事发生。' + chg(0, 0) },
+    ],
+  },
+
+  // —— 三儿 ——
+  {
+    id: 'saner_claim', title: '🎓 三儿考复旦', weight: 1,
+    pick: () => lover('saner'),
+    text: '家庭聚餐上，{hus}当众宣布要全力托举{p}考大学。',
+    choices: [
+      { label: '必须支持', primary: true, run: () => Math.random() < 0.6
+          ? '你给{p}买了十大套题库，她眼睛亮晶晶地看着你。' + chg(-20, 5)   // 买题库花钱
+          : '{hus}成天在书房里辅导{p}功课，你有点不爽。' + chg(0, -8) },
+      { label: '曲线救国', run: () => '{me}偷了{hus}的私房钱送{p}参加超级女声。' + chg(-30, -3) },   // 私房钱也是家里的钱
+    ],
+  },
+  {
+    id: 'saner_gift', title: '🐱 三儿的猫', weight: 1,
+    pick: () => lover('saner'),
+    text: '{p}养的小猫在{me}床上尿了一泡。',
+    choices: [
+      { label: '默默换床单（💰40）', cond: () => G.money >= 40, run: () => '{me}不和小猫计较，忍痛下单了一套新床单。' + chg(-40, 3) },
+      { label: '报复回去', primary: true, run: () => '{me}告诉{p}小猫都是要长大的，把对方吓哭了，{hus}觉得你在欺负小孩，有些不满。' + chg(0, -5) },
+    ],
+  },
+
+  // —— vovo ——
+  {
+    id: 'vovo_party', title: '📺 闯入直播间', weight: 1,
+    pick: () => lover('vovo'),
+    text: '{hus}在直播教英语，{p}突然进来连麦，嘴上说着什么大平层。',
+    choices: [
+      { label: '你也连麦', primary: true, run: () => '{me}也进来开始帮腔，{hus}吓得赶紧关闭直播，从此再也不直播上课了。' + chg(0, -3, -2) },   // 不直播了，少一点收入
+      { label: '趁乱看戏', run: () => '{p}先是说起了大平层，然后怂恿{hus}唱一首法语歌，{hus}支支吾吾地红温了。' + chg(0, 4) },
+    ],
+  },
+
+  // —— 惠惠 ——
+  {
+    id: 'huihui_mood', title: '🌸 惠惠的心事', weight: 1,
+    pick: () => lover('huihui'),
+    text: '{p}最近总是魂不守舍，常常对着手机傻笑。',
+    choices: [
+      { label: '关心一下', primary: true, run: () => '{p}支支吾吾，什么也没说，脸却红了。' + chg(0, 2) },
+      { label: '告诉{hus}', run: () => '{hus}笑而不语，{me}感到十分疑惑。' + chg(0, -2) },
+    ],
+  },
+
+  // —— 萍萍（惠惠的外遇，住进来之后才会出现）——
+  {
+    id: 'pingping_visit', title: '🫣 萍萍来访', weight: 1,
+    pick: () => lover('pingping'),
+    text: '{p}提着水果来大平层找惠惠，正好在门口撞见{hus}。',
+    choices: [
+      { label: '热情招待', primary: true, run: () => '{p}留下了吃了顿饭，你觉得头上亮亮的。' + chg(-10, -2) },
+      { label: '你谁？', run: () => '{p}尴尬地站在门口，惠惠强势地把她拉进了房间。' + chg(0, -2) },
+    ],
+  },
+
+  /* ---------- 💼 Sam 的事业事件：选择会影响 Sam 的月薪；芝麻跟外遇走之后就不再出现 ----------
+   * chg(金钱, 和睦, 月薪变化)：第三个数就是月薪的变化，比如 chg(0, -5, 15) = 和睦-5、月薪+15 */
+  {
+    id: 'job_sign', title: '💼 papi的邀约', weight: 1,
+    pick: () => origSam(),
+    text: 'papi邀请{p}参加自己的B站栏目papi热烈欢迎，还邀请她加入自己的MCN公司。',
+    choices: [
+      { label: '支持她签约', run: () => '{p}签了MCN，开始疯狂发商务vlog。' + chg(0, -5, 5) },
+      { label: '劝她别去', primary: true, run: () => Math.random() < 0.5
+          ? '你觉得这papi也是潜在嫂子，狠心阻拦，{p}留在了原来的工作室，平平淡淡才是真。' + chg(0, 5)
+          : '你觉得这papi也是潜在嫂子，狠心阻拦，{p}听了劝没签，结果一个月都见不到一支vlog。' + chg(0, -3) },
+    ],
+  },
+  {
+    id: 'job_show', title: '💼 综艺邀约', weight: 1,
+    pick: () => origSam(),
+    text: '巴黎合伙人邀请{p}当常驻嘉宾。',
+    choices: [
+      { label: '鼓励她上', primary: true, run: () => Math.random() < 0.6
+          ? '节目播出后{p}的学习法爆了，拿到教资！' + chg(0, 2, 4)
+          : '上节目前{p}腿瘸了，坐了好几个月轮椅……' + chg(-30, -3, -3) },   // 看病花钱，也少接了工作
+      { label: '不上，在家陪我', run: () => '{p}推掉了综艺，在大平层专心教{me}法语。' + chg(0, 6) },
+    ],
+  },
+  {
+    id: 'job_tour', title: '💼 巡演计划', weight: 1,
+    pick: () => origSam(),
+    text: '{p}想开一轮巡演，但前期要先垫一大笔钱。',
+    choices: [
+      { label: '拿家里的钱支持（💰100）', primary: true, cond: () => G.money >= 100, run: () => Math.random() < 0.7
+          ? '巡演场场爆满，{p}的邪角规模越来越大！' + chg(-100, 3, 8)
+          : '巡演的哥特风克死了几个听墙角的下家粉丝，赔了一笔钱……' + chg(-100 - ri(20, 40), -5) },   // 垫的钱打水漂，还要另外赔钱
+      { label: '不掏钱，你自己摆摊卖专辑去', run: () => '{p}有点失落，巡演的事只好继续画饼，反正也不差这一个。' + chg(0, -6) },
+    ],
+  },
+  {
+    id: 'job_cut', title: '💼 行业寒冬', weight: 1,
+    pick: () => origSam(),
+    text: '隔壁的影视业正处寒冬，但{p}接到了试戏邀约。',
+    choices: [
+      { label: '劝她放弃影后梦', primary: true, run: () => '你拿出沙立死了的片段论证她演技不行，{p}窝囊地放弃了这个机会。' + chg(0, -3) },   // 没去演，收入不变
+      { label: '鼓励她跨行', run: () => Math.random() < 0.4
+          ? '{p}出演的电影大获成功，一举成为威尼斯影后！' + chg(0, 5, 10)   // 小概率大成功
+          : '{p}的黑历史增加了……' + chg(0, -3, -4) },
+    ],
+  },
+];
+
+/* =====================================================================
+ *  不用选择的小事 —— 每月有一定概率（CONFIG.passiveChance）随机发生一件
+ *  amt: 金钱 [最少, 最多]，负数是花钱、正数是进账；har: 和睦 [最少, 最多]（可省略）
+ *  文案里 {amt} 是具体金额，{hus}=Sam，{me}=芝麻
+ *  cond（可省略）：满足条件才会发生
+ * ===================================================================== */
+const PASSIVE_EVENTS = [   // amt = 金钱变化，har = 和睦变化（可省略）；都是 [最少, 最多]
+  { title: '🔧 泡脚桶裂了', text: '{hus}花了三千块买的泡脚桶开裂了。', amt: [-40, -15], har: [-5, -2] },
+  { title: '🐼 周边上新', text: '萌兰出了新的官方周边，{hus}果断入手。', amt: [-30, -10] },
+  { title: '🏥 定期体检', text: '你把{hus}押到医院做了一次体检。', amt: [-25, -10] },
+  { title: '🎪 音乐节', text: '{hus}去跑音乐节了，你在观众席憋屈地看她和粉丝调情。', amt: [20, 45], har: [-6, -3], cond: () => !!sam() },
+  { title: '🎵 空降OST', text: '有部电视剧{hus}约了一首OST，小火一把！', amt: [20, 60], cond: () => !!sam() },
+  { title: '🛒 智商税', text: '{hus}网购了一只生毛眉笔，根本没起效，被你臭骂一顿。', amt: [-15, -5], har: [-4, -1] },
+  { title: '🛵 点外卖', text: '你们家都很能吃，{hus}一口气点了八份盒饭。', amt: [-15, -5], har: [1, 3] },
+];
+
+/* =====================================================================
+ *  游戏逻辑（一般不用改）
+ * ===================================================================== */
+let panelOpen = false, lastMoney = null, lastHar = null;
+let G = null, zoom = 1, autoFit = true, autoTimer = null, modalOpen = false, freshIds = new Set();
+const $ = id => document.getElementById(id);
+const ri = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const one = arr => arr && arr.length ? arr[Math.floor(Math.random() * arr.length)] : null;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const opp = g => 'F';   // 全员女性
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function mk(o) {
+  return { id: G.nextId++, name: o.name, gender: o.gender, age: o.age || 0, avatar: o.avatar || '', alive: true,
+    spouseId: null, children: [], parentId: o.parentId || null, gen: o.gen || 0, bloodline: !!o.bloodline, deathAge: null, adopted: false };
+}
+function add(p) { G.people[p.id] = p; return p; }
+function living() { return Object.values(G.people).filter(p => p.alive && !p.left); }
+function spouseOf(p) { return p && p.spouseId ? G.people[p.spouseId] : null; }
+function heroine() { return G.people[G.founderIds[1]]; }
+function isMe(p) { return p && p.id === G.founderIds[1]; }
+function isMyHusband(p) { return p && p.spouseId === G.founderIds[1]; }
+function isFounder(p) { return G.founderIds.includes(p.id); }
+function canMatch(p) { return p.alive && p.bloodline && !isFounder(p) && p.age >= CONFIG.marryAge && !spouseOf(p); }
+function hero() { return G.people[G.founderIds[0]]; }
+function yardOf(p) { return (p.yard || []).map(id => G.people[id]).filter(q => q && !q.left); }
+function addYard(p, q) { if (!G.people[q.id]) add(q); q.cost = ri(CONFIG.loverCost[0], CONFIG.loverCost[1]);   // 外室每月的生活费
+  if (q.loverName && !usedLovers().includes(q.loverName)) usedLovers().push(q.loverName); p.yard = (p.yard || []).concat(q.id); q.yardOf = p.id; q.gen = p.gen; freshIds.add(q.id); addLog(`🏮 ${q.name}住进了${p.name}的${CONFIG.yardName}。`); }
+function kickYard(q) { const p = G.people[q.yardOf]; q.left = true; if (p) p.yard = (p.yard || []).filter(id => id !== q.id); }
+// 外遇名单：只有真正住进大平层才算“用掉”，之后不会再出现；没在一起的下次还会出现
+function usedLovers() { return G.usedLovers || (G.usedLovers = []); }
+function nextLover() { return CONFIG.heroLovers.find(L => !usedLovers().includes(L.name) && (CONFIG.showNoKidsLovers || !L.noKids)) || null; }
+// 按 id 找到“现在住在大平层里”的那个外遇（包括外遇的外遇，比如萍萍）；不在就返回 null
+function lover(id) {
+  const all = CONFIG.heroLovers.flatMap(L => [L, ...(L.lovers || [])]);
+  const L = all.find(x => x.id === id); if (!L || !sam()) return null;
+  return members().find(q => q.loverName === L.name && q.alive && q.yardOf) || null;
+}
+function makeLover(L) { const q = mk({ name: L.name, avatar: L.avatar || '', gender: 'F', age: L.age || ri(22, 30), gen: 0 }); q.loverName = L.name; return q; }
+function loverFor(p) { return makeLover(nextLover()); }
+function loverCfg(q) { return CONFIG.heroLovers.find(L => L.name === q.loverName); }
+function nextSubLover(q) { const L = loverCfg(q); return L && L.lovers ? L.lovers.find(S => !usedLovers().includes(S.name)) || null : null; }
+function subLoverFor(q) { return makeLover(nextSubLover(q)); }
+// 每个人每月的收支：Sam 有月薪；孩子一直有开销；大平层里的外室有生活费
+function flowOf(p) {
+  if (p.ghost || p.left) return 0;                             // 女鬼和已离开的人不花钱
+  if (p.id === G.founderIds[0]) return sam() ? p.salary : 0;
+  if (p.bloodline && p.cost) return -p.cost;
+  if (isLover(p) && p.cost) return -p.cost;
+  return 0;
+}
+function yearFlow() { return living().reduce((t, p) => t + flowOf(p), 0); }
+function fmtFlow(v) { return (v > 0 ? '+' : '') + v + '/月'; }
+function ageText(p) { if (p.ghost) return CONFIG.ghost.label; return p.age > 0 ? p.age + '岁' : (p.m || 0) + '个月'; }
+function origSam() { const h = sam(); return h && h.id === G.samId ? h : null; }   // 只有最初的 Sam（事业事件用）；芝麻跟外遇走后就不再有
+function sam() { const h = hero(); return isMyHusband(h) && h.alive ? h : null; }   // 双人事件的固定对象
+function isLover(p) { return !!(p && p.yardOf); }
+function noKids(q) { const L = loverCfg(q); return !!(L && L.noKids); }   // 名单里标了 noKids 的人不会和 sam 生孩子
+function useLover(q) { if (q.loverName && !usedLovers().includes(q.loverName)) usedLovers().push(q.loverName); }
+function loverKidName(g) { const used = new Set(members().map(p => p.name)); return one(CONFIG.loverKidNames.filter(n => !used.has(n))) || genName(g, true); }
+function loverId(q) { const L = loverCfg(q); return L ? L.id : null; }
+// 外遇变成女鬼：不再生孩子、不再花钱、不再参与事件，搬到芝麻身边一直缠着她
+function ghostify(q) {
+  const p = G.people[q.yardOf]; if (p) p.yard = (p.yard || []).filter(id => id !== q.id);   // 离开大平层
+  q.yardOf = null; q.hauntOf = heroine().id;   // 改为跟在芝麻身边
+  q.alive = false; q.ghost = true; addLog(`👻 ${q.name}化作了${CONFIG.ghost.label}，缠上了你。`, 'big'); }
+function myGhost() { return one(members().filter(g => g.ghost && g.hauntOf === heroine().id)); }   // 随机挑一个缠着你的女鬼
+function nm(p) { return isMe(p) ? '你' : p.name; }   // 显示名字：女主角显示成“你”
+function heroDivorce() { G.divorced = true; addLog(`💔 你和${hero().name}离婚了。`, 'big'); }
+function members() { return Object.values(G.people).filter(p => !p.left); }
+function marriedBlood() { return living().filter(p => p.bloodline && p.id !== G.founderIds[1] && spouseOf(p) && spouseOf(p).alive); }
+function singlesFor(o) { return living().filter(canMatch).filter(p => Math.abs(p.age - o.age) <= 12); }
+function genName(g, family) {
+  const pool = CONFIG.femaleNames, used = new Set(living().map(p => p.name));
+  for (let i = 0; i < 20; i++) { const n = (family ? CONFIG.familySurname : one(CONFIG.outsiderSurnames)) + one(pool); if (!used.has(n)) return n; }
+  return (family ? CONFIG.familySurname : one(CONFIG.outsiderSurnames)) + one(pool) + ri(2, 9);
+}
+function newOutsider(g, age) { return mk({ name: genName('F', false), gender: 'F', age, gen: 0 }); }
+function marry(a, b) {
+  if (!G.people[a.id]) add(a); if (!G.people[b.id]) add(b);
+  useLover(a); useLover(b);
+  a.spouseId = b.id; b.spouseId = a.id; if (!b.bloodline) b.gen = a.gen; freshIds.add(b.id);
+}
+function divorce(p) { const s = spouseOf(p); if (s) { s.spouseId = null; s.left = true; } p.spouseId = null; }
+function birth(owner, opts = {}) {
+  const g = 'F';   // 全员女性
+  const c = add(mk({ name: opts.name || genName(g, true), gender: g, age: 0, bloodline: true, gen: owner.gen + 1, parentId: owner.id }));
+  c.cost = ri(CONFIG.kidCost[0], CONFIG.kidCost[1]);   // 这个孩子每月的开销
+  c.adopted = !!opts.adopted; c.otherParent = opts.with ? opts.with.id : (spouseOf(owner) || {}).id; owner.children.push(c.id); freshIds.add(c.id);
+  if (c.gen > G.maxGen) { G.maxGen = c.gen; addLog(`🎉 家族迎来了第${c.gen}代！`, 'big'); }
+  return c;
+}
+// chg(金钱, 和睦, Sam月薪变化)：第三个参数可省略
+function chg(m, h, sal) {
+  G.money += m; G.harmony = clamp(G.harmony + h, 0, 100);
+  const s = []; if (m) s.push(`💰${m > 0 ? '+' : ''}${m}`); if (h) s.push(`❤️${h > 0 ? '+' : ''}${h}`);
+  if (sal) { const h0 = hero(); const old = h0.salary; h0.salary = clamp(old + sal, 0, CONFIG.salaryMax); const d = h0.salary - old; if (d) s.push(`💼${d > 0 ? '+' : ''}${d}`); }
+  return s.length ? `（${s.join(' ')}）` : '';
+}
+function fill(str, p, x) {
+  return str.replace(/\{(\w+)\}/g, (m, k) => {
+    if (k === 'p') return p ? nm(p) : '';
+    if (k === 'me') return '你';   // 女主角就是玩家：文案里的 {me} 一律显示成“你”
+    if (k === 'hus') return hero().name;
+    if (k === 'ta') return p && p.gender === 'F' ? '她' : '他';
+    if (k === 'sp') { const s = spouseOf(p); return s ? nm(s) : ''; }
+    const v = x && x[k]; if (v == null) return m; return typeof v === 'object' ? v.name : v;
+  });
+}
+function addLog(t, c) { G.log.push({ y: G.month, t, c: c || '' }); if (G.log.length > 400) G.log.shift(); }
+function autoAvatar(p) {
+  const A = CONFIG.avatars;
+  if (!CONFIG.avatarByAge) return A.fixed[p.gender];
+  if (p.age < 3) return A.baby; if (p.age < 18) return A.child[p.gender]; if (p.age < 60) return A.adult[p.gender]; return A.elder[p.gender];
+}
+function avatarHTML(p) {
+  const a = p.ghost ? (p.ghostAvatar || CONFIG.ghost.avatar) : (p.avatar || autoAvatar(p));
+  return /^(https?:|data:|\.?\/)/.test(a) ? `<img src="${esc(a)}" alt="">` : esc(a);
+}
+
+/* ---------- 一个月的流程 ---------- */
+function nextYear() {
+  if (G.over || modalOpen || panelOpen || spotting) return;
+  G.month++; freshIds.clear();
+  const L = living(), news = [];
+  L.forEach(p => { p.m = (p.m || 0) + 1; if (p.m >= 12) { p.m = 0; p.age++; } });   // 每个月长一个月，满 12 个月长一岁
+  const inc = yearFlow();   // Sam 的月薪 − 孩子和外室的开销
+  G.money += inc;
+  if (G.month % 12 === 0) G.harmony = clamp(G.harmony - CONFIG.harmonyDecay, 0, 100);   // 每满一年和睦自然下降一点
+  const ghosts = members().filter(p => p.ghost).length;   // 每个女鬼每满一年扣一点和睦
+  if (ghosts && G.month % 12 === 0) { G.harmony = clamp(G.harmony - ghosts * CONFIG.ghost.haunt, 0, 100); news.push(`👻 ${CONFIG.ghost.label}作祟，❤️-${ghosts * CONFIG.ghost.haunt}`); }
+  if (inc < 0) news.push(`📉 ${fmtFlow(inc)}`);
+  // 生育
+  // 每一对（配偶 + 大院成员）分别计算，子女都挂在血脉一方名下
+  living().filter(p => p.bloodline && !isMe(p)).forEach(p => {
+    const partners = [spouseOf(p), ...yardOf(p)].filter(q => q && q.alive && !q.left);
+    let done = false;
+    partners.forEach(q => {
+      if (done) return;
+      const mother = q;   // 怀孕的一方：配偶或外遇（Sam 和芝麻 → 芝麻怀；Sam 和外遇 → 外遇怀；后辈 → 后辈的配偶怀）
+      if (isLover(q) && noKids(q)) return;
+      const n = p.children.filter(id => (G.people[id].otherParent || G.founderIds[1]) === q.id).length;
+      if (!mother || mother.age < CONFIG.fertileMin || mother.age > CONFIG.fertileMax || n >= CONFIG.maxChildren) return;
+      if (G.month < CONFIG.firstBabyMonth) return;                                    // 开局九个月内不会有孩子
+      if (mother.lastBirth != null && G.month - mother.lastBirth < CONFIG.birthGap) return;   // 刚生完的人要隔一阵子
+      const chance = (isLover(q) ? CONFIG.loverBirthChance : CONFIG.birthChance) + (p.tryBaby || q.boost ? CONFIG.tryBabyBonus : 0) + (G.harmony - 50) / 1000;
+      q.boost = false;
+      if (Math.random() < chance) {
+        const n2 = Math.random() < CONFIG.twinChance ? 2 : 1;
+        G.queue.push({ p: p.id, q: q.id, genders: Array.from({ length: n2 }, () => 'F') }); done = true;
+        mother.lastBirth = G.month;
+      }
+    });
+    p.tryBaby = false;
+  });
+  L.forEach(p => { if (p.alive && p.bloodline && !isFounder(p) && p.m === 0 && p.age === 18) addLog(`🎓 ${p.name}长大成人了。`); });
+  if (checkOver()) return;
+  if (news.length) toast(news.slice(0, 2).join('；'));
+  G.wantPassive = Math.random() < CONFIG.passiveChance;
+  G.wantEvent = Math.random() < CONFIG.eventChance || G.harmony < 25;
+  save(); render();
+  runQueue();
+}
+// 先依次处理这个月的怀孕（玩家决定生不生、给孩子起名），再触发随机事件
+function runQueue() {
+  if (G.over) return;
+  if (G.harmony <= 0 && sam()) return showEvent(EVENTS.find(e => e.id === 'askdivorce'), hero());   // 和睦归零：立刻摊牌
+  const it = G.queue.shift();
+  if (it) return showPregnancy(it);
+  if (G.wantPassive) { G.wantPassive = false; if (passiveEvent()) return; }
+  if (G.wantEvent) { G.wantEvent = false; randomEvent(); }
+}
+function showPregnancy(it) {
+  const p = G.people[it.p], q = G.people[it.q];
+  if (isLover(q)) return showLoverBirth(p, q, it);
+  const twin = it.genders.length > 1;
+  const who = isMe(q) ? '{me}怀孕了' + (twin ? '，还是双胞胎' : '') + '！'
+    : `${esc(q.name)}怀上了${esc(p.name)}的孩子${twin ? '，还是双胞胎' : ''}！`;
+  spotlight(q, () => {   // 先让怀孕的人弹一下，再出弹窗
+  openEv('baby', `<h2>🤰 好消息</h2><div class="txt">${esc(fill(who, p, {}))}\n要生下来吗？</div><div class="kv" style="margin:-6px 0 10px">⭐ 你的选择：</div>
+    <div class="choices"><button class="btn primary" id="bYes">生！</button><button class="btn" id="bNo">不生</button></div>`);
+  $('bNo').onclick = () => { addLog(`🤰 ${nm(p)}和${nm(q)}这次没有要孩子。`); save(); render(); closeModal(); runQueue(); };
+  $('bYes').onclick = () => {
+    openEv('baby', `<h2>👶 给孩子起名</h2><div class="txt">${esc(nm(p))}和${esc(nm(q))}的${twin ? '双胞胎' : '孩子'}出生了！</div>` +
+      it.genders.map((g, i) => `<div class="lbl">女孩 👧</div><div class="edit"><input id="nm${i}" value="${esc(isLover(q) ? loverKidName(g) : genName(g, true))}"></div>`).join('') +
+      `<div class="choices" style="margin-top:12px"><button class="btn primary" id="bName">就叫这个</button></div>`);
+    $('bName').onclick = () => {
+      const kids = it.genders.map((g, i) => birth(p, { with: q, gender: g, name: $('nm' + i).value.trim() || genName(g, true) }));
+      addLog(`👶 ${nm(p)}和${nm(q)}生下了${kids.map(c => (c.gender === 'M' ? '儿子' : '女儿') + c.name).join('和')}${twin ? '（双胞胎！）' : ''}。`);
+      save(); render(); closeModal(); runQueue();
+    };
+  };
+  });
+}
+// 外遇给男主生孩子：不用芝麻决定生不生，名字从 loverKidNames 里自动抽；芝麻只能选要不要去找不痛快
+function showLoverBirth(p, q, it) {
+  const kids = it.genders.map(g => birth(p, { with: q, gender: g, name: loverKidName(g) }));
+  const names = kids.map(c => (c.gender === 'M' ? '儿子' : '女儿') + c.name).join('和');
+  addLog(`🏮 ${q.name}给${p.name}生下了${names}${kids.length > 1 ? '（双胞胎！）' : ''}。`);
+  save(); render();
+  spotlight(q, () => {   // 先让生孩子的外室弹一下
+  openEv('lover', `<h2>🏮 ${esc(CONFIG.yardName)}添丁</h2><div class="txt">${esc(q.name)}给${esc(p.name)}生下了${esc(names)}${kids.length > 1 ? '（双胞胎！）' : ''}。\n${esc(p.name)}抱着孩子笑得合不拢嘴。</div><div class="kv" style="margin:-6px 0 10px">⭐ 你的选择：</div>
+    <div class="choices"><button class="btn" id="bMad">去找不痛快</button><button class="btn primary" id="bOk">算了，眼不见心不烦</button></div>`);
+  const end = res => { addLog(`🏮 ${res}`); save(); render();
+    openEv('lover', `<h2>🏮 ${esc(CONFIG.yardName)}添丁</h2><div class="txt">${esc(res)}</div><div class="choices"><button class="btn primary" id="ok">好的</button></div>`);
+    $('ok').onclick = () => { closeModal(); runQueue(); }; };
+  $('bMad').onclick = () => end(fill(Math.random() < 0.5
+    ? '{me}冲进月子房阴阳怪气了一通，{p}被怼得说不出话。' + chg(0, -3)
+    : '{me}去找{p}的不痛快，结果{p}哭着跑去找{hus}告状……' + chg(0, -10), q, {}));
+  $('bOk').onclick = () => end(fill('{me}假装什么都没听见，晚饭多吃了两碗。' + chg(0, -2), q, {}));
+  });
+}
+// 不用选择的小事：随机一件，影响金钱（有的也影响和睦）
+function passiveEvent() {
+  const list = PASSIVE_EVENTS.filter(e => !e.cond || e.cond());
+  const e = one(list); if (!e) return false;
+  const amt = ri(e.amt[0], e.amt[1]);
+  const har = e.har ? ri(e.har[0], e.har[1]) : 0;
+  const res = fill(e.text, sam() || hero(), { amt: Math.abs(amt) }) + chg(amt, har);
+  addLog(`${e.title.split(' ').pop()}：${res}`);
+  save(); render();
+  spotlight(sam() || hero(), () => {   // 日常小事：丈夫弹一下
+    openEv('small', `<h2>${esc(e.title)}</h2><div class="txt">${esc(res)}</div><div class="choices"><button class="btn primary" id="ok">好的</button></div>`);
+    $('ok').onclick = () => { closeModal(); if (checkOver()) return; runQueue(); };
+  });
+  return true;
+}
+function randomEvent() {
+  const cands = [];
+  EVENTS.forEach(e => { if (e.off) return; const p = e.pick(); if (p) cands.push({ e, p }); });   // off: true 的事件暂时关闭
+  if (!cands.length) return;
+  let tot = cands.reduce((s, c) => s + c.e.weight, 0), r = Math.random() * tot;
+  for (const c of cands) { r -= c.e.weight; if (r <= 0) return showEvent(c.e, c.p); }
+  showEvent(cands[0].e, cands[0].p);
+}
+function showEvent(e, p) {
+  const x = e.setup ? e.setup(p) : {};
+  const ch = e.choices.filter(c => !c.cond || c.cond(p, x));
+  if (!ch.length) return;
+  const txt = typeof e.text === 'function' ? e.text(p, x) : e.text;
+  spotlight(p, () => {   // 先让事件的主要人物弹一下（事业线是 Sam，外室事件是那个外室，女鬼事件是那个女鬼）
+  openEv(kindOf(e), `<h2>${esc(e.title)}</h2><div class="txt">${esc(fill(txt, p, x))}</div><div class="kv" style="margin:-6px 0 10px">⭐ 你的选择：</div><div class="choices">` +
+    ch.map((c, i) => `<button class="btn ${c.primary ? 'primary' : ''}" data-i="${i}">${esc(fill(c.label, p, x))}</button>`).join('') + '</div>');
+  $('sheet').querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+    const res = fill(ch[+b.dataset.i].run(p, x) || '', p, x);
+    addLog(`${e.title.split(' ').pop()}：${res}`);
+    save(); render();
+    openEv(kindOf(e), `<h2>${esc(e.title)}</h2><div class="txt">${esc(res)}</div><div class="choices"><button class="btn primary" id="ok">好的</button></div>`);
+    $('ok').onclick = () => { closeModal(); if (checkOver()) return; runQueue(); };   // 先看完这件事的结果，再判断是否结局
+  });
+  });
+}
+const ENDINGS = {
+  death:   { title: '💀 死亡结局', text: '比刀子先到的是女鬼身上的香气，你痛并幸福着离开人世。' },
+  unknown: { title: '❓ 未知结局', text: '你独自守着寡，许多年后，你听说隔壁城市出现了一桩人鬼恋的传闻……' },
+};
+function checkOver() {
+  if (G.ending) {
+    G.over = true; stopAuto(); save(); render();
+    openEv('end', `<h2>${ENDINGS[G.ending].title}</h2><div class="txt">${esc(ENDINGS[G.ending].text)}\n\n历经 ${G.month} 个月\n共有 ${members().length} 位家族成员\n最后还剩 💰${G.money}</div><div class="choices"><button class="btn primary" id="again">重新开始</button><button class="btn" id="view">看看家族树</button></div>`);
+    $('again').onclick = () => { closeModal(); newGame(); };
+    $('view').onclick = closeModal;
+    return true;
+  }
+  const div = !!G.divorced, broke = G.money < 0;
+  if (!div && !broke) return false;
+  G.over = true; stopAuto(); save(); render();
+  const head = div ? `💔 你和${esc(hero().name)}离婚了，${esc(CONFIG.title)}散了。` : `💸 家里的钱花光了，${esc(CONFIG.title)}破产了。`;
+  openEv('end', `<h2>${div ? '💔 离婚结局' : '💸 破产结局'}</h2><div class="txt">${head}\n\n历经 ${G.month} 个月\n共有 ${members().length} 位家族成员\n${div ? '最后还剩 💰' + G.money : '欠下了 💰' + (-G.money)}</div><div class="choices"><button class="btn primary" id="again">重新开始</button><button class="btn" id="view">看看家族树</button></div>`);
+  $('again').onclick = () => { closeModal(); newGame(); };
+  $('view').onclick = closeModal;
+  return true;
+}
+
+/* ---------- 人物详情 ---------- */
+function showPerson(id) {
+  const p = G.people[id], s = spouseOf(p);
+  const owner = isMe(p) ? G.people[G.rootId] : (p.bloodline ? p : s);   // 子女挂在血脉一方（女主的孩子挂在男主名下）
+  const kids = owner && owner.children ? owner.children.length : 0;
+  const ownerMarried = owner && owner.bloodline && marriedBlood().includes(owner) && !(owner.id === G.founderIds[1]);
+  const mom = ownerMarried ? spouseOf(owner) : null;
+  const canBaby = ownerMarried && mom && mom.age >= CONFIG.fertileMin && mom.age <= CONFIG.fertileMax && owner.children.length < CONFIG.maxChildren;
+  let h = `<div class="who"><div class="av">${avatarHTML(p)}</div><div><h2 style="margin:0">${esc(p.name)}</h2>
+    <div class="kv">${ageText(p)}${p.gen ? ' · 第' + p.gen + '代' : ''}${p.bloodline ? '' : p.yardOf ? ' · 住在' + CONFIG.yardName : ' · 外姓入门'}${p.adopted ? ' · 养子女' : ''}<br>
+    ${p.parentId ? '父母：' + esc(G.people[p.parentId].name) + (G.people[p.otherParent] ? '、' + esc(G.people[p.otherParent].name) : '') + '<br>' : ''}${isLover(p) ? '住在' + esc(G.people[p.yardOf].name) + '的' + CONFIG.yardName : '配偶：' + (s ? esc(s.name) : '无')}　子女：${kids}人${flowOf(p) ? '<br>每月收支：' + fmtFlow(flowOf(p)) : ''}</div></div></div><div class="choices">`;
+  h += `</div><div class="choices" style="margin-top:12px"><button class="btn" id="eClose">关闭</button></div>`;
+  openPanel(h);
+  $('eClose').onclick = closePanel;
+}
+
+/* ---------- 渲染 ---------- */
+function card(p) {
+  return `<div class="card ${p.gender}${p.bloodline ? '' : ' out'}${p.ghost ? ' ghost' : ''}${freshIds.has(p.id) ? ' new' : ''}${isMe(p) ? ' me' : ''}${p.bloodline && isLover(G.people[p.otherParent]) ? ' yk' : ''}" data-id="${p.id}">
+    <div class="flow ${flowOf(p) > 0 ? 'pos' : 'neg'}">${flowOf(p) ? fmtFlow(flowOf(p)) : ''}</div><div class="av">${avatarHTML(p)}</div><div class="nm">${esc(p.name)}</div><div class="ag">${ageText(p)}</div></div>`;
+}
+// 家族树：一排人并排站，每个人的孩子挂在“生母”下面
+//   [萍萍 🫣 惠惠 🏮 瓦片 🏮] Sam ❤️ 你 〰 👻女鬼
+//   外室生的孩子在外室下面，你生的孩子在你下面；生母已经离开的孩子挂在 Sam 下面
+const TANGLE = `<svg class="tangle" viewBox="0 0 30 24" width="30" height="24"><path d="M0 12 C5 2,10 2,15 12 S25 22,30 12"/><path d="M0 12 C5 22,10 22,15 12 S25 2,30 12"/></svg>`;
+const sep = (icon, title) => `<div class="sep"${title ? ` title="${title}"` : ''}>${icon}</div>`;
+function kidsHTML(ids) { return ids.length ? '<ul>' + ids.map(id => node(G.people[id])).join('') + '</ul>' : ''; }
+function colHTML(person, ids) { return `<div class="col">${card(person)}${kidsHTML(ids)}</div>`; }
+function node(p) {
+  const s = spouseOf(p), y = yardOf(p);
+  const ghosts = s && isMe(s) ? members().filter(g => g.ghost && g.hauntOf === s.id) : [];
+  if (!s && !y.length) return `<li>${colHTML(p, p.children)}</li>`;
+  // 按生母分组
+  const byMom = {}; p.children.forEach(id => { const m = G.people[id].otherParent; (byMom[m] = byMom[m] || []).push(id); });
+  const taken = new Set();
+  const kidsOf = q => { const ids = byMom[q.id] || []; ids.forEach(id => taken.add(id)); return ids; };
+  let left = '';
+  y.forEach(q => {
+    yardOf(q).forEach(r => { left += colHTML(r, kidsOf(r)) + sep('🫣'); });
+    left += colHTML(q, kidsOf(q)) + sep('🏮', CONFIG.yardName);
+  });
+  const right = (s ? sep('❤️') + colHTML(s, kidsOf(s)) : '') + ghosts.map(g => sep(TANGLE) + colHTML(g, kidsOf(g))).join('');
+  const mine = p.children.filter(id => !taken.has(id));   // 剩下的（生母不在场的）挂在 Sam 下面
+  return `<li><div class="family">${left}${colHTML(p, mine)}${right}</div></li>`;
+}
+function render() {
+  document.title = $('title').textContent = CONFIG.title;
+  $('sYear').textContent = G.month;
+  const se = season(); $('sSeason').textContent = se.icon;
+  $('app').className = 's-' + se.key;
+  $('yearDots').innerHTML = Array.from({ length: 12 }, (_, i) => `<i class="${i + 1 < se.m ? 'on' : i + 1 === se.m ? 'now' : ''}"></i>`).join('');
+  const bump = (id, v, old) => { if (old != null && v !== old) { const c = $(id); c.classList.remove('bump'); c.offsetHeight; c.classList.add('bump'); } };
+  bump('cMoney', G.money, lastMoney); bump('cHar', G.harmony, lastHar); lastMoney = G.money; lastHar = G.harmony;
+  $('sMoney').textContent = G.money; $('sMoney').className = G.money < 0 ? 'neg' : '';
+  const fl = yearFlow(); $('sFlow').innerHTML = `<span class="${fl >= 0 ? 'pos' : 'neg'}">${fmtFlow(fl)}</span>`;
+  $('sPop').textContent = members().length;
+  $('sHar').textContent = G.harmony; $('harBar').style.width = G.harmony + '%';
+  $('tree').innerHTML = '<ul>' + node(G.people[G.rootId]) + '</ul>';
+  fitTree();
+  const last = G.log[G.log.length - 1]; $('lastLog').textContent = last ? `第${last.y}月 · ${last.t}` : '';
+  $('bNext').disabled = G.over;
+  $('bAuto').classList.toggle('on', !!autoTimer); $('bAuto').textContent = autoTimer ? '⏸ 暂停' : '▶ 自动';
+}
+function openModal(h, kind) {
+  modalOpen = true; const sh = $('sheet');
+  const K = kind && KINDS[kind];
+  sh.style.borderTop = K ? `6px solid ${K.color}` : '';
+  sh.innerHTML = (K ? `<div class="stamp"><span class="tag" style="background:${K.color}">${K.label}</span><span>📅 第${G.month}月 ${season().icon}</span></div>` : '') + h;
+  sh.scrollTop = 0; $('mask').classList.remove('hide'); $('bNext').disabled = true;
+  sh.style.animation = 'none'; sh.offsetHeight; sh.style.animation = '';   // 每次都重新播放弹出动画
+}
+function openEv(kind, h) { openModal(h, kind); }
+// 弹窗顶部的分类标签
+const KINDS = {
+  career: { label: '💼 事业', color: '#5b8def' }, lover: { label: '🏮 外室', color: '#e86a5a' }, ghost: { label: '👻 女鬼', color: '#9b85d6' },
+  home: { label: '🏠 家事', color: '#e6a24a' }, small: { label: '🧾 日常', color: '#a89a8a' }, baby: { label: '👶 添丁', color: '#ef8fb1' },
+  danger: { label: '⚠️ 危机', color: '#c0392b' }, end: { label: '🏁 结局', color: '#3b2f2f' },
+};
+function kindOf(e) {
+  if (/^job_|^promotion$/.test(e.id)) return 'career';
+  if (/^ghost_/.test(e.id)) return 'ghost';
+  if (/^askdivorce$/.test(e.id)) return 'danger';
+  if (/^(match|sneak|yardfight|loverAffair|crisis|crushOnMe|wapian_|guamian_|paomian_|saner_|vovo_|huihui_|pingping_)/.test(e.id)) return 'lover';
+  return 'home';
+}
+// 季节：第 1 个月是 1 月
+function season() {
+  const m = (G.month - 1) % 12 + 1;
+  if (m >= 3 && m <= 5) return { m, key: 'spring', icon: '🌸', name: '春' };
+  if (m >= 6 && m <= 8) return { m, key: 'summer', icon: '☀️', name: '夏' };
+  if (m >= 9 && m <= 11) return { m, key: 'autumn', icon: '🍂', name: '秋' };
+  return { m, key: 'winter', icon: '❄️', name: '冬' };
+}
+// 主要人物高亮：把镜头移到这个人身上，让头像弹一下，停顿一会儿再出弹窗
+let spotting = false;
+function spotlight(person, then) {
+  const el = person && document.querySelector(`#tree .card[data-id="${person.id}"]`);
+  if (!el) return then();
+  spotting = true; $('bNext').disabled = true;
+  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+  el.classList.remove('spot'); el.offsetHeight; el.classList.add('spot');
+  setTimeout(() => { spotting = false; then(); }, CONFIG.spotMs);
+}
+function closeModal() { modalOpen = false; $('mask').classList.add('hide'); $('bNext').disabled = G.over; }
+// 第二层弹窗：菜单、大事记、人物资料。盖在事件弹窗上面，关掉后事件弹窗还在
+function openPanel(h) { panelOpen = true; $('sheet2').innerHTML = h; $('sheet2').scrollTop = 0; $('mask2').classList.remove('hide'); }
+function closePanel() { panelOpen = false; $('mask2').classList.add('hide'); }
+let toastT; function toast(t) { $('toast').textContent = t; $('toast').classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('show'), 2200); }
+function stopAuto() { clearInterval(autoTimer); autoTimer = null; }
+
+/* ---------- 存档 ---------- */
+const KEY = 'samHomeGame.v10';
+function save() { try { localStorage.setItem(KEY, JSON.stringify(G)); } catch (e) {} }
+function load() { try { const s = localStorage.getItem(KEY); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+function newGame() {
+  stopAuto();
+  G = { queue: [], wantEvent: false, usedLovers: [], month: 1, money: CONFIG.startMoney, harmony: CONFIG.startHarmony, people: {}, nextId: 1, log: [], rootId: null, founderIds: [], over: false, maxGen: 1 };
+  const [a, b] = CONFIG.founders.map(f => add(mk({ ...f, bloodline: true, gen: 1 })));
+  marry(a, b); G.rootId = a.id; G.founderIds = [a.id, b.id]; G.samId = a.id; a.salary = CONFIG.samSalary;
+  addLog(`💒 ${a.name}与你结为夫妻，家族的故事开始了。`, 'big');
+  save(); render();
+}
+
+/* ---------- 按钮 ---------- */
+$('bNext').onclick = nextYear;
+$('bAuto').onclick = () => { if (autoTimer) stopAuto(); else if (!G.over) autoTimer = setInterval(() => { if (!modalOpen && !panelOpen && !spotting) nextYear(); }, CONFIG.autoSpeed); render(); };
+$('tree').onclick = e => { const c = e.target.closest('.card'); if (c) showPerson(+c.dataset.id); };
+$('zIn').onclick = () => { autoFit = false; zoom = Math.min(1.6, zoom + 0.15); render(); };
+$('zOut').onclick = () => { autoFit = false; zoom = Math.max(0.3, zoom - 0.15); render(); };
+$('zFit').onclick = () => { autoFit = true; render(); };
+function fitTree() {
+  const t = $('tree'), w = $('treeWrap');
+  if (autoFit) { t.style.zoom = 1; zoom = clamp(w.clientWidth / t.scrollWidth, 0.35, 1); }
+  t.style.zoom = zoom;
+  if (autoFit) w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2;
+}
+window.addEventListener('resize', () => G && render());
+$('bLog').onclick = () => {
+  openPanel(`<h2>📜 家族大事记</h2><div class="log">${G.log.slice().reverse().map(l => `<p class="${l.c}"><span>第${l.y}月</span>${esc(l.t)}</p>`).join('')}</div><div class="choices" style="margin-top:12px"><button class="btn" id="cl">关闭</button></div>`);
+  $('cl').onclick = closePanel;
+};
+$('bMenu').onclick = () => {
+  openPanel(`<h2>⚙️ 菜单</h2><div class="txt">点任意人物可以查看信息。\n进度会自动保存在本浏览器。</div><div class="choices"><button class="btn primary" id="rs">重新开始</button><button class="btn" id="cl">返回</button></div>`);
+  $('rs').onclick = () => { closePanel(); closeModal(); newGame(); }; $('cl').onclick = closePanel;
+};
+$('mask2').onclick = e => { if (e.target.id === 'mask2') closePanel(); };
+$('mask').onclick = e => { if (e.target.id === 'mask' && !$('sheet').querySelector('[data-i]') && !$('again') && !$('bYes') && !$('bName') && !$('bMad') && !$('ok')) closeModal(); };
+
+G = load(); if (G && G.people && G.rootId) { G.queue = G.queue || []; render(); runQueue(); } else newGame();
+</script>
+</body>
+</html>

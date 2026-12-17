@@ -1,0 +1,2004 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>猫屋</title>
+<style>
+/* VOICE: quiet, cosy, a toy you leave open on your phone
+   IDEA: a dollhouse room seen through the screen like a window
+   PICTURE: the pixel cat room itself, full height, nothing around it
+   COLOUR and TYPE: the room's warm pinks; a deep rose frame; pixel labels baked as images
+   LAYOUT: one centred canvas, integer-crisp pixels at any size */
+:root{color-scheme:light dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#4a3036;overflow:hidden}
+body{display:grid;place-items:center;touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none}
+canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges;box-shadow:0 0 0 4px #2f1d22,0 18px 50px rgba(0,0,0,.35)}
+#samhome{position:fixed;z-index:50;background:#fdf6ec;box-shadow:0 0 0 2px #603838;border-radius:6px;overflow:hidden}
+#samhome iframe,#samhome .sh{width:100%;height:100%;border:0;display:block}
+#samhome button{position:absolute;top:6px;right:6px;width:30px;height:30px;border-radius:8px;border:2px solid #603838;background:#fef0e2;color:#603838;font:22px/24px CatRoomPixel,sans-serif;cursor:pointer;box-shadow:0 2px 0 #b86478}
+#savebox{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(60,30,40,.45)}
+#savebox .sb{width:min(84vw,330px);background:#fdf6ec;border:3px solid #603838;border-radius:10px;padding:14px;box-shadow:0 4px 0 #b86478;color:#603838;font:16px/1.4 CatRoomPixel,sans-serif;user-select:text;-webkit-user-select:text}
+#savebox textarea{width:100%;height:120px;margin:10px 0;border:2px solid #b86478;border-radius:6px;background:#fff;color:#603838;font:12px/1.3 monospace;padding:6px;resize:none;word-break:break-all;user-select:text;-webkit-user-select:text}
+#savebox .row{display:flex;gap:10px;justify-content:flex-end}
+#savebox button{border:2px solid #603838;border-radius:8px;background:#fef0e2;color:#603838;font:16px/1 CatRoomPixel,sans-serif;padding:8px 14px;cursor:pointer;box-shadow:0 2px 0 #b86478}
+#savebox .msg{min-height:1.4em;color:#b84a5a}
+</style>
+</head>
+<body>
+<canvas id="cv" role="img" aria-label="奶牛猫的猫屋"></canvas>
+<script>
+{
+// ======================================================================
+// constants
+// ======================================================================
+const W = 180, H = 320, Y0 = 150, LX0 = 86, TOP1 = 130, POSTB = 208;
+const WX0 = -180, WX1 = 360, LX1 = 272;                         // the room is three screens wide: the original room is x 0..180, one more screen on each side; the loft now runs to x 272
+let camX = 0;                                                   // left edge of the screen in room coordinates (-180..180)
+const camClamp = v => Math.max(WX0, Math.min(WX1 - W, v));
+const LITTER = { box: [304, 120, 348, 177], spot: { x: 326, y: 186 }, door: { x: 326, y: 171 } };   // the litter box at the far right
+const BASE_DUR = [0, 10, 30, 60];              // seconds per tier: short trips, so fans can collect everything
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+let K = 1;
+const col = (r, g, b, a = 1) => `rgba(${r},${g},${b},${a})`;
+const P = {
+  out: col(96, 56, 60), rose: col(214, 130, 146), roseD: col(184, 100, 120), pink: col(242, 168, 176), pinkL: col(250, 200, 206),
+  cream: col(254, 240, 226), creamD: col(234, 210, 194), creamDD: col(208, 180, 166), paper: col(246, 232, 214), grid: col(238, 220, 200),
+  lock: col(220, 204, 200), grey: col(160, 140, 142), white: col(255, 252, 248), rare: col(110, 160, 214), gold: col(236, 184, 72), purple: col(168, 120, 210),
+  red: col(232, 80, 90), heart: col(232, 120, 140), okFill: col(120, 200, 140, 0.5), okEdge: col(70, 150, 96), noFill: col(230, 90, 100, 0.5), noEdge: col(196, 60, 76),
+};
+const KIND_COL = { paopao: col(236, 184, 72), vlog: col(168, 120, 210), stream: col(186, 110, 200), fest: col(96, 170, 110), show: col(96, 140, 200),
+                   gala: col(214, 80, 90), biz: col(200, 100, 160), offline: col(70, 160, 160), egg: col(236, 184, 72) };
+const SKY = { paopao: col(252, 232, 180), vlog: col(230, 214, 244), stream: col(236, 210, 240), fest: col(214, 236, 214), show: col(196, 214, 236),
+              gala: col(244, 204, 206), biz: col(242, 210, 228), offline: col(204, 232, 230), egg: col(252, 232, 180) };
+
+// ======================================================================
+// data: items, trips, room objects
+// ======================================================================
+const ITEMS = {
+  mantou:   { cat: 'food', rar: 0, tier: 1, name: '馒头', desc: '一道质朴的美食，猫的最爱。' },
+  peach:    { cat: 'food', rar: 0, tier: 1, name: '桃子', desc: '老大窝爱吃桃，窝是猴子喵。' },
+  pizza:    { cat: 'food', rar: 1, tier: 2, name: '披萨', desc: '一位来自发果的神秘厨神亲手烤制的美味披萨。' },
+  choco:    { cat: 'food', rar: 1, tier: 2, name: '生巧', desc: '你像巧克力一样出现在我的生活里，好在我是奶牛狗，可以吃一点喵。' },
+  duck:     { cat: 'food', rar: 2, tier: 3, name: '八宝鸭', desc: '我全都想起来了，我根本不是什么孵蛋高材生，也不是什么六国语言精通者，更不是什么只手遮天资本家，我是一只小猪，我要去圣爵菲斯吃八宝鸭喵。' },
+  beerfish: { cat: 'food', rar: 2, tier: 3, name: '啤酒鱼', desc: '老大厨房借我用一下，我给你烧啤酒鱼喵，对了老大你该换新厨具了喵，旧的我帮你处理掉了，不用谢喵。' },
+  flag:     { cat: 'carry', rar: 2, kind: 'paopao', name: '熊猫旗', desc: '旗面上印着某只毕加索猫猫的大作，据说当你看见它时就意味着误入了某种神秘仪式…' },
+  blanket:  { cat: 'carry', rar: 1, kind: 'vlog', name: '阿贝贝', desc: '阿贝贝现在是素颜，窝才不给泥看喵。' },
+  book:     { cat: 'carry', rar: 1, kind: 'stream', name: '小王子书本', desc: '人，好好上课，咪没学历重要。' },
+  mp3:      { cat: 'carry', rar: 0, kind: 'fest', name: 'mp3', desc: '令小时候的咪爱不释手的一件物品。' },
+  leopard:  { cat: 'carry', rar: 0, kind: 'show', name: '豹纹眼镜', desc: '这是正经小猫吗？' },
+  suit:     { cat: 'carry', rar: 0, kind: 'gala', name: '红西装', desc: '家里有一只挣大钱的公务员咪咪。' },
+  shades:   { cat: 'carry', rar: 0, kind: 'biz', name: '墨镜', desc: '鉴定为爱装逼的臭猫。' },
+  hat:      { cat: 'carry', rar: 0, kind: 'offline', name: '渔夫帽', desc: '咪家里有一百顶长成这样的帽子。' },
+  ticket_n:  { cat: 'ticket', rar: 0, region: 'n',  name: '华北机票', desc: '前往华北的机票。' },
+  ticket_ne: { cat: 'ticket', rar: 0, region: 'ne', name: '东北机票', desc: '前往东北的机票。' },
+  ticket_e:  { cat: 'ticket', rar: 0, region: 'e',  name: '华东机票', desc: '前往华东的机票。' },
+  ticket_c:  { cat: 'ticket', rar: 0, region: 'c',  name: '华中机票', desc: '前往华中的机票。' },
+  ticket_s:  { cat: 'ticket', rar: 0, region: 's',  name: '华南机票', desc: '前往华南的机票。' },
+  ticket_sw: { cat: 'ticket', rar: 0, region: 'sw', name: '西南机票', desc: '前往西南的机票。' },
+  ticket_nw: { cat: 'ticket', rar: 0, region: 'nw', name: '西北机票', desc: '前往西北的机票。' },
+  ticket_w:  { cat: 'ticket', rar: 1, region: 'w',  name: '海外机票', desc: '前往海外的机票。' },
+  phone:    { cat: 'luck', rar: 0, luck: 1, name: '三折叠手机', desc: '支持国产，支持三折叠谢谢喵。' },
+  keyfob:   { cat: 'luck', rar: 1, luck: 2, name: '221B挂件', desc: '你竟然问咪有没有去过221B，你根本就不关心咪。' },
+  bubble:   { cat: 'luck', rar: 2, luck: 3, name: '泡泡机', desc: '咪还挺喜欢你的，等咪用special set统治地球后，咪会把你留下来。' },
+};
+// what can go into the two room bowls: the first of each list is the everyday one and never runs out
+const BOWL = { food: ['kibble', 'mantou', 'cheese', 'pie', 'cookie'], drink: ['water', 'cola', 'milktea', 'coffee', 'douzhi'] };
+const BOWL_NAME = { kibble: '猫粮', mantou: '馒头', cheese: '奶酪', pie: '苹果派', cookie: '曲奇饼干', water: '水', cola: '可乐', milktea: '奶茶', coffee: '咖啡', douzhi: '豆汁' };
+const BOWL_SPECIAL = [...BOWL.food.slice(1), ...BOWL.drink.slice(1)];
+const BOWL_DESC = { cola: '孩子就爱喝碳酸饮料', milktea: '孩子就爱喝小甜水', coffee: '去码头整点咖啡', douzhi: '孩子好像是异食癖',
+  mantou: '可以用馒头拐走此猫', cheese: '奶酪主理人上线', pie: '有手就能做的苹果派', cookie: '厨神自制的震撼美味' };
+const BOWL_EDGE = '#6fb89c';                                       // bowl things get a mint frame, so they never look like travel items
+const CAT_NAME = { food: '食物', carry: '随身', ticket: '机票', luck: '幸运', decor: '家具' };
+// decorations: name / rarity / copy shown on their card in decor mode
+const DECOR = {
+  tank:     { name: '大绿桶', rar: 0, desc: '一个平平无奇的养鱼的大绿桶。' },
+  bowls:    { name: '猫碗', rar: 0, desc: '一个平平无奇的猫碗。' },
+  yarn:     { name: '毛线球', rar: 0, desc: '一个平平无奇的毛线球。' },
+  pinkbed:  { name: '软垫', rar: 0, desc: '一个平平无奇的软垫。' },
+  basket:   { name: '藤编窝', rar: 0, desc: '一个平平无奇的藤编窝。' },
+  panda:    { name: '熊猫玩偶', rar: 2, desc: '人，不许碰我的么么儿。' },
+  gramo:    { name: '爱尔兰CD机', rar: 2, desc: '想当年，咪有一台爱尔兰唱片机……' },
+  painting: { name: '熊猫挂画', rar: 2, desc: '咪的画技特别好，只比厨艺差一点点喵。' },
+  footbath: { name: '泡脚桶', rar: 2, desc: '卜嚎，窝刚买的泡脚桶有点水土不服！' },
+  powder:   { name: '晚安粉', rar: 2, desc: '使用后即可感受到咪身上的味道。' },
+  cabinet:  { name: '旧阿贝贝展柜', rar: 2, desc: '人，这是我光荣退休的阿贝贝，你要按时上贡喵。' },
+  coffee:   { name: '咖啡机', rar: 2, desc: '臭猫，怎么又在熬夜！' },
+  bunny:    { name: '兔子灯', rar: 2, desc: '咪咪，你可以做一只永远不长大的小猫咪。' },
+  laptop:   { name: '华为笔记本', rar: 2, desc: '洋装穿在身，心是华为心' },
+};
+const DECOR_ORDER = Object.keys(DECOR);
+const RARE_DECOR = ['panda', 'gramo', 'painting', 'footbath', 'powder', 'cabinet', 'coffee', 'bunny', 'laptop'];
+const TIER_NAME = ['', '第一档', '第二档', '最高级'];
+const TABS = ['all', 'food', 'carry', 'ticket', 'luck'];
+const CAT_ORDER = ['food', 'carry', 'ticket', 'luck'];
+const RAR_W = [1, 2, 4];
+// the real itinerary (from the sheet); lon/lat place the pin, tier = which food tier tends to lead there
+const TRIPS = [
+  { id: 1, date: '2024.10.03', city: '合肥', text: '泡泡岛音乐节', kind: 'paopao', region: 'e', tier: 3, lon: 117.23, lat: 31.82, photos: ['img/photo/p_1.jpg', 'img/photo/p_1b.jpg'], caption: "这是一切的起点。" },
+  { id: 2, date: '2024.10.04', city: '上海', text: '我们的歌', kind: 'show', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_2.jpg', 'img/photo/p_2b.jpg', 'img/photo/p_2c.jpg'] },
+  { id: 3, date: '2024.10.09', city: '长沙', text: '岳麓书会开幕式', kind: 'offline', region: 'c', tier: 1, lon: 112.94, lat: 28.23, photos: ['img/photo/p_3.jpg', 'img/photo/p_3b.jpg'] },
+  { id: 4, date: '2024.10.13', city: '长沙', text: '时光音乐会', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_4.jpg', 'img/photo/p_4b.jpg', 'img/photo/p_4c.jpg', 'img/photo/p_4d.jpg'] },
+  { id: 5, date: '2024.10.20', city: '长沙', text: '新声未来音乐会', kind: 'offline', region: 'c', tier: 1, lon: 112.94, lat: 28.23, photos: ['img/photo/p_5.jpg', 'img/photo/p_5b.jpg'] },
+  { id: 6, date: '2024.10.21', city: '丽江', text: '心动一千一百公里', kind: 'show', region: 'sw', tier: 2, lon: 100.23, lat: 26.87, photos: ['img/photo/p_6.jpg', 'img/photo/p_6b.jpg', 'img/photo/p_6c.jpg'] },
+  { id: 7, date: '2024.10.24', city: '上海', text: '芭莎美妆嘉年华', kind: 'biz', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_7.jpg'] },
+  { id: 8, date: '2024.10.28', city: '长沙', text: '时光音乐会', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_8.jpg', 'img/photo/p_8b.jpg', 'img/photo/p_8c.jpg', 'img/photo/p_8d.jpg'] },
+  { id: 9, date: '2024.11.01', city: '北京', text: 'bilibili超级科学晚', kind: 'offline', region: 'n', tier: 1, lon: 116.4, lat: 39.9, photos: ['img/photo/p_9.jpg', 'img/photo/p_9b.jpg'] },
+  { id: 10, date: '2024.11.07', city: '乌鲁木齐', text: '三餐四季', kind: 'show', region: 'nw', tier: 2, lon: 87.62, lat: 43.83, photos: ['img/photo/p_10.jpg', 'img/photo/p_10b.jpg'] },
+  { id: 11, date: '2024.11.09', city: '成都', text: '成都LMF音乐节', kind: 'fest', region: 'sw', tier: 2, lon: 104.07, lat: 30.57, photos: ['img/photo/p_11.jpg', 'img/photo/p_11b.jpg'] },
+  { id: 12, date: '2024.11.11', city: '长沙', text: '时光音乐会', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_12.jpg', 'img/photo/p_12b.jpg'] },
+  { id: 13, date: '2024.11.12', city: '长沙', text: '芒果招商会', kind: 'offline', region: 'c', tier: 1, lon: 112.94, lat: 28.23, photos: ['img/photo/p_13.jpg', 'img/photo/p_13b.jpg'] },
+  { id: 14, date: '2024.11.14', city: '北京', text: '美美与共', kind: 'show', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_14.jpg'] },
+  { id: 15, date: '2024.11.15', city: '上海', text: 'Joyce演唱会嘉宾', kind: 'offline', region: 'e', tier: 1, lon: 121.47, lat: 31.23, photos: ['img/photo/p_15.jpg', 'img/photo/p_15b.jpg'] },
+  { id: 16, date: '2024.11.26', city: '长沙', text: '时光音乐会', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_16.jpg', 'img/photo/p_16b.jpg', 'img/photo/p_16c.jpg'] },
+  { id: 17, date: '2024.12.08', city: '九江', text: '永修观鸟音乐晚会', kind: 'offline', region: 'e', tier: 1, lon: 115.99, lat: 29.71, photos: ['img/photo/p_17.jpg', 'img/photo/p_17b.jpg'] },
+  { id: 18, date: '2024.12.12', city: '廊坊', text: '只有红楼梦线下活动', kind: 'offline', region: 'n', tier: 1, lon: 116.7, lat: 39.52, photos: ['img/photo/p_18.jpg', 'img/photo/p_18b.jpg'] },
+  { id: 19, date: '2024.12.25', city: '北京', text: '腾讯娱乐年度盛典', kind: 'gala', region: 'n', tier: 3, lon: 116.4, lat: 39.9, photos: ['img/photo/p_19.jpg', 'img/photo/p_19b.jpg'] },
+  { id: 20, date: '2024.12.30', city: '上海', text: '东方卫视跨年晚会', kind: 'gala', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_20.jpg', 'img/photo/p_20b.jpg'] },
+  { id: 21, date: '2025.01.08', city: '珠海', text: '映客星耀夜', kind: 'gala', region: 's', tier: 2, lon: 113.58, lat: 22.27, photos: ['img/photo/p_21.jpg', 'img/photo/p_21b.jpg'] },
+  { id: 22, date: '2025.01.10', city: '北京', text: '经典之夜年度盛典', kind: 'gala', region: 'n', tier: 3, lon: 116.4, lat: 39.9, photos: ['img/photo/p_22.jpg', 'img/photo/p_22b.jpg'] },
+  { id: 23, date: '2025.01.11', city: '北京', text: '网络视听年度盛典', kind: 'gala', region: 'n', tier: 3, lon: 116.4, lat: 39.9, photos: ['img/photo/p_23.jpg'] },
+  { id: 24, date: '2025.01.11', city: '北京', text: '金蛇狂舞中国年味', kind: 'gala', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_24.jpg'] },
+  { id: 25, date: '2025.01.16', city: '峨眉', text: '央视欢欢喜喜过大年', kind: 'gala', region: 'sw', tier: 3, lon: 103.48, lat: 29.6, photos: ['img/photo/p_25.jpg'] },
+  { id: 26, date: '2025.01.17', city: '长沙', text: '芒果年货节', kind: 'gala', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_26.jpg', 'img/photo/p_26b.jpg'] },
+  { id: 27, date: '2025.02.09', city: '北京', text: '央视元宵晚会', kind: 'gala', region: 'n', tier: 3, lon: 116.4, lat: 39.9, photos: ['img/photo/p_27.jpg', 'img/photo/p_27b.jpg'] },
+  { id: 29, date: '2025.02.20', city: '北京', text: '奥林匹克全球合作伙伴签约仪式', kind: 'biz', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_29.jpg'] },
+  { id: 30, date: '2025.02.21', city: '上海', text: '倩碧线下活动', kind: 'biz', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_30.jpg', 'img/photo/p_30b.jpg', 'img/photo/p_30c.jpg'] },
+  { id: 31, date: '2025.02.22', city: '厦门', text: '厦门SOUNDWISH颁奖环节', kind: 'offline', region: 'e', tier: 1, lon: 118.09, lat: 24.48, photos: ['img/photo/p_31.jpg', 'img/photo/p_31b.jpg'] },
+  { id: 32, date: '2025.02.24', city: '沈阳', text: '非公开晚会', kind: 'offline', region: 'ne', tier: 1, lon: 123.43, lat: 41.8, photos: ['img/photo/p_32.jpg', 'img/photo/p_32b.jpg'] },
+  { id: 33, date: '2025.02.26', city: '北京', text: '法语活动月宣传大使', kind: 'gala', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_33.jpg', 'img/photo/p_33b.jpg'] },
+  { id: 34, date: '2025.02.28', city: '新加坡', text: '阅文IP盛典', kind: 'gala', region: 'w', tier: 3, lon: 103.82, lat: 1.35, photos: ['img/photo/p_34.jpg', 'img/photo/p_34b.jpg'] },
+  { id: 35, date: '2025.03.14', city: '嘉兴', text: 'MaxMara晚宴', kind: 'biz', region: 'e', tier: 2, lon: 120.76, lat: 30.75, photos: ['img/photo/p_35.jpg', 'img/photo/p_35b.jpg'] },
+  { id: 36, date: '2025.04.03', city: '成都', text: '让我来唱初赛', kind: 'show', region: 'sw', tier: 2, lon: 104.07, lat: 30.57, photos: ['img/photo/p_36.jpg', 'img/photo/p_36b.jpg'] },
+  { id: 38, date: '2025.04.07', city: '北京', text: '让我来唱初赛', kind: 'show', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_38.jpg'] },
+  { id: 39, date: '2025.04.12', city: '上海', text: '让我来唱初赛', kind: 'show', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_39.jpg'] },
+  { id: 40, date: '2025.04.19', city: '厦门', text: '音乐节演出', kind: 'paopao', region: 'e', tier: 3, lon: 118.09, lat: 24.48, photos: ['img/photo/p_40.jpg', 'img/photo/p_40b.jpg'], caption: "It turns me on, turns me down, too complicated" },
+  { id: 41, date: '2025.04.20', city: '芜湖', text: '芜湖神山音乐节', kind: 'fest', region: 'e', tier: 2, lon: 118.38, lat: 31.33, photos: ['img/photo/p_41.jpg', 'img/photo/p_41b.jpg'] },
+  { id: 42, date: '2025.05.02', city: '南昌', text: '庐山音氧计划音乐节', kind: 'fest', region: 'e', tier: 2, lon: 115.86, lat: 28.68, photos: ['img/photo/p_42.jpg', 'img/photo/p_42b.jpg'] },
+  { id: 43, date: '2025.05.03', city: '天津', text: '音乐节', kind: 'paopao', region: 'n', tier: 3, lon: 117.2, lat: 39.13, photos: ['img/photo/p_43.jpg', 'img/photo/p_43b.jpg'], caption: "Show you my heart at 100%" },
+  { id: 44, date: '2025.05.08', city: '上海', text: '法国娇兰晚宴', kind: 'biz', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_44.jpg', 'img/photo/p_44b.jpg'] },
+  { id: 45, date: '2025.05.13', city: '沈阳', text: '央视端午晚会', kind: 'gala', region: 'ne', tier: 3, lon: 123.43, lat: 41.8, photos: ['img/photo/p_45.jpg'] },
+  { id: 46, date: '2025.05.21', city: '乌鲁木齐', text: '五十公里桃花坞', kind: 'show', region: 'nw', tier: 2, lon: 87.62, lat: 43.83, photos: ['img/photo/p_46.jpg'] },
+  { id: 47, date: '2025.05.25', city: '长春', text: '长春哦啦音乐节', kind: 'fest', region: 'ne', tier: 2, lon: 125.32, lat: 43.82, photos: ['img/photo/p_47.jpg', 'img/photo/p_47b.jpg'] },
+  { id: 48, date: '2025.05.27', city: '吉隆坡', text: '东盟-中国-海合会峰会', kind: 'gala', region: 'w', tier: 3, lon: 101.69, lat: 3.14, photos: ['img/photo/p_48.jpg', 'img/photo/p_48b.jpg'] },
+  { id: 49, date: '2025.05.30', city: '广州', text: '国风超有戏', kind: 'show', region: 's', tier: 2, lon: 113.26, lat: 23.13, photos: ['img/photo/p_49.jpg'] },
+  { id: 50, date: '2025.06.02', city: '嵊州', text: '嵊州氧气baobao音乐节', kind: 'fest', region: 'e', tier: 2, lon: 120.83, lat: 29.59, photos: ['img/photo/p_50.jpg', 'img/photo/p_50b.jpg'] },
+  { id: 51, date: '2025.06.05', city: '呼伦贝尔', text: '乘风2025', kind: 'show', region: 'n', tier: 2, lon: 119.77, lat: 49.21, photos: ['img/photo/p_51.jpg', 'img/photo/p_51b.jpg', 'img/photo/p_51c.jpg'] },
+  { id: 52, date: '2025.06.14', city: '长沙', text: '京东校园之星直播', kind: 'offline', region: 'c', tier: 1, lon: 112.94, lat: 28.23, photos: ['img/photo/p_52.jpg', 'img/photo/p_52b.jpg'] },
+  { id: 53, date: '2025.06.24', city: '巴黎', text: '巴黎合伙人', kind: 'show', region: 'w', tier: 3, lon: 2.35, lat: 48.86, photos: ['img/photo/p_53.jpg', 'img/photo/p_53b.jpg', 'img/photo/p_53c.jpg', 'img/photo/p_53d.jpg', 'img/photo/p_53e.jpg', 'img/photo/p_53f.jpg', 'img/photo/p_53g.jpg', 'img/photo/p_53h.jpg', 'img/photo/p_53i.jpg', 'img/photo/p_53j.jpg'] },
+  { id: 54, date: '2025.07.14', city: '北京', text: '毛雪汪', kind: 'show', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_54.jpg'] },
+  { id: 55, date: '2025.07.26', city: '张北', text: '张北草原音乐节', kind: 'fest', region: 'n', tier: 2, lon: 114.72, lat: 41.16, photos: ['img/photo/p_55.jpg', 'img/photo/p_55b.jpg'] },
+  { id: 56, date: '2025.08.02', city: '无锡', text: '让我来唱全国赛', kind: 'show', region: 'e', tier: 2, lon: 120.31, lat: 31.49, photos: ['img/photo/p_56.jpg'] },
+  { id: 57, date: '2025.08.09', city: '无锡', text: '让我来唱全国赛', kind: 'show', region: 'e', tier: 2, lon: 120.31, lat: 31.49, photos: ['img/photo/p_57.jpg'] },
+  { id: 58, date: '2025.08.10', city: '上海', text: '所有女生的offer', kind: 'show', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_58.jpg', 'img/photo/p_58b.jpg'] },
+  { id: 59, date: '2025.08.12', city: '长沙', text: '你好星期六', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_59.jpg', 'img/photo/p_59b.jpg'] },
+  { id: 60, date: '2025.08.18', city: '上海', text: '英雄联盟14周年晚会', kind: 'gala', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_60.jpg', 'img/photo/p_60b.jpg'] },
+  { id: 61, date: '2025.08.24', city: '湖州', text: '绿洲音乐节湖州站', kind: 'fest', region: 'e', tier: 2, lon: 120.09, lat: 30.89, photos: ['img/photo/p_61.jpg', 'img/photo/p_61b.jpg'] },
+  { id: 62, date: '2025.08.28', city: '上海', text: '李佳琦直播间', kind: 'biz', region: 'e', tier: 1, lon: 121.47, lat: 31.23, photos: ['img/photo/p_62.jpg', 'img/photo/p_62b.jpg', 'img/photo/p_62c.jpg'] },
+  { id: 63, date: '2025.09.09', city: '青岛', text: '青岛航天之夜', kind: 'gala', region: 'e', tier: 2, lon: 120.38, lat: 36.07, photos: ['img/photo/p_63.jpg', 'img/photo/p_63b.jpg'] },
+  { id: 64, date: '2025.09.11', city: '德阳', text: '央视中秋晚会', kind: 'gala', region: 'sw', tier: 3, lon: 104.4, lat: 31.13, photos: ['img/photo/p_64.jpg', 'img/photo/p_64b.jpg'] },
+  { id: 65, date: '2025.09.15', city: '伦敦', text: '问界M9商务拍摄', kind: 'biz', region: 'w', tier: 3, lon: -0.13, lat: 51.51, photos: ['img/photo/p_65.jpg', 'img/photo/p_65b.jpg', 'img/photo/p_65c.jpg'] },
+  { id: 66, date: '2025.09.21', city: '佛山', text: '泡泡岛音乐节', kind: 'paopao', region: 's', tier: 3, lon: 113.12, lat: 23.02, photos: ['img/photo/p_66.jpg', 'img/photo/p_66b.jpg'], caption: "经历失心病 使我更加闪亮" },
+  { id: 67, date: '2025.10.06', city: '宁波宁海', text: '宁海红妆音乐节', kind: 'fest', region: 'e', tier: 2, lon: 121.43, lat: 29.29, photos: ['img/photo/p_67.jpg', 'img/photo/p_67b.jpg'] },
+  { id: 68, date: '2025.10.07', city: '阿拉尔', text: '塔克拉玛干沙漠音乐嘉年华', kind: 'fest', region: 'nw', tier: 2, lon: 81.28, lat: 40.55, photos: ['img/photo/p_68.jpg', 'img/photo/p_68b.jpg'] },
+  { id: 69, date: '2025.10.10', city: '北京', text: '声鸣远扬北京赛区', kind: 'show', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_69.jpg'] },
+  { id: 70, date: '2025.10.12', city: '沈阳', text: '声鸣远扬辽宁赛区', kind: 'show', region: 'ne', tier: 2, lon: 123.43, lat: 41.8, photos: ['img/photo/p_70.jpg', 'img/photo/p_70b.jpg'] },
+  { id: 71, date: '2025.10.14', city: '广州', text: '声鸣远扬广东赛区', kind: 'show', region: 's', tier: 2, lon: 113.26, lat: 23.13, photos: ['img/photo/p_71.jpg', 'img/photo/p_71b.jpg'] },
+  { id: 72, date: '2025.10.25', city: '南京', text: '南京LMF音乐节', kind: 'fest', region: 'e', tier: 2, lon: 118.8, lat: 32.06, photos: ['img/photo/p_72.jpg', 'img/photo/p_72b.jpg'] },
+  { id: 73, date: '2025.10.29', city: '广州', text: '比音勒芬之夜', kind: 'offline', region: 's', tier: 1, lon: 113.26, lat: 23.13, photos: ['img/photo/p_73.jpg', 'img/photo/p_73b.jpg'] },
+  { id: 74, date: '2025.11.01', city: '西安', text: '陈粒演唱会嘉宾', kind: 'offline', region: 'nw', tier: 1, lon: 108.94, lat: 34.34, photos: ['img/photo/p_74.jpg', 'img/photo/p_74b.jpg'] },
+  { id: 75, date: '2025.11.03', city: '深圳', text: '图拉斯商务直播', kind: 'biz', region: 's', tier: 1, lon: 114.06, lat: 22.54, photos: ['img/photo/p_75.jpg'] },
+  { id: 76, date: '2025.11.06', city: '成都', text: 'BWM先锋私享会', kind: 'offline', region: 'sw', tier: 1, lon: 104.07, lat: 30.57, photos: ['img/photo/p_76.jpg', 'img/photo/p_76b.jpg'] },
+  { id: 77, date: '2025.11.16', city: '苏州', text: '绿洲音乐节苏州站', kind: 'fest', region: 'e', tier: 2, lon: 120.58, lat: 31.3, photos: ['img/photo/p_77.jpg', 'img/photo/p_77b.jpg'] },
+  { id: 78, date: '2025.11.30', city: '长沙', text: '声鸣远扬直播', kind: 'show', region: 'c', tier: 1, lon: 112.94, lat: 28.23, photos: ['img/photo/p_78.jpg'] },
+  { id: 79, date: '2025.12.10', city: '北京', text: '华为商务拍摄', kind: 'biz', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_79.jpg'] },
+  { id: 80, date: '2025.12.23', city: '北京', text: '北京卫视跨年', kind: 'gala', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_80.jpg', 'img/photo/p_80b.jpg'] },
+  { id: 81, date: '2026.01.05', city: '陇南', text: '马到成功中国年', kind: 'gala', region: 'nw', tier: 2, lon: 104.92, lat: 33.4, photos: ['img/photo/p_81.jpg'] },
+  { id: 82, date: '2026.01.08', city: '上海', text: '倩碧商务直播', kind: 'biz', region: 'e', tier: 1, lon: 121.47, lat: 31.23, photos: ['img/photo/p_82.jpg', 'img/photo/p_82b.jpg', 'img/photo/p_82c.jpg'] },
+  { id: 83, date: '2026.01.23', city: '北京', text: '央视经典之夜', kind: 'gala', region: 'n', tier: 3, lon: 116.4, lat: 39.9, photos: ['img/photo/p_83.jpg', 'img/photo/p_83b.jpg'] },
+  { id: 84, date: '2026.01.25', city: '长沙', text: '声鸣远扬总决赛', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_84.jpg', 'img/photo/p_84b.jpg'] },
+  { id: 85, date: '2026.01.26', city: '河北', text: '央视非遗晚会', kind: 'gala', region: 'n', tier: 3, lon: 114.51, lat: 38.04, photos: ['img/photo/p_85.jpg'] },
+  { id: 86, date: '2026.02.01', city: '嘉善', text: '有歌第二季', kind: 'show', region: 'e', tier: 2, lon: 120.92, lat: 30.84, photos: ['img/photo/p_86.jpg', 'img/photo/p_86b.jpg'] },
+  { id: 87, date: '2026.02.05', city: '北京', text: '双妹新京报访谈', kind: 'biz', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_87.jpg'] },
+  { id: 88, date: '2026.03.01', city: '香港', text: '罗博报告', kind: 'biz', region: 's', tier: 2, lon: 114.17, lat: 22.32, photos: ['img/photo/p_88.jpg', 'img/photo/p_88b.jpg'] },
+  { id: 89, date: '2026.03.10', city: '上海', text: '合伙人筹备篇', kind: 'show', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_89.jpg', 'img/photo/p_89b.jpg', 'img/photo/p_89c.jpg'] },
+  { id: 90, date: '2026.03.22', city: '纽约', text: '合伙人筹备篇', kind: 'show', region: 'w', tier: 3, lon: -74.01, lat: 40.71, photos: ['img/photo/p_90.jpg', 'img/photo/p_90b.jpg'] },
+  { id: 91, date: '2026.04.11', city: '扬州', text: '苏超开幕式', kind: 'gala', region: 'e', tier: 3, lon: 119.41, lat: 32.39, photos: ['img/photo/p_91.jpg', 'img/photo/p_91b.jpg'] },
+  { id: 92, date: '2026.04.19', city: '福州', text: '福州泡泡岛音乐节', kind: 'paopao', region: 'e', tier: 3, lon: 119.3, lat: 26.08, photos: ['img/photo/p_92.jpg', 'img/photo/p_92b.jpg'], caption: "不渴望 不沮丧 不退让" },
+  { id: 93, date: '2026.04.21', city: '上海', text: '合伙人看片会', kind: 'show', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_93.jpg', 'img/photo/p_93b.jpg'] },
+  { id: 94, date: '2026.05.04', city: '天津', text: '天津泡泡岛音乐节', kind: 'paopao', region: 'n', tier: 3, lon: 117.2, lat: 39.13, photos: ['img/photo/p_94.jpg', 'img/photo/p_94b.jpg'], caption: "谁在那幻觉中 会有始有终" },
+  { id: 95, date: '2026.05.05', city: '长沙', text: '乘风2026', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_95.jpg', 'img/photo/p_95b.jpg', 'img/photo/p_95c.jpg'] },
+  { id: 96, date: '2026.05.24', city: '长沙', text: '乘风2026', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_96.jpg', 'img/photo/p_96b.jpg'] },
+  { id: 97, date: '2026.06.24', city: '伦敦', text: '伦敦合伙人', kind: 'show', region: 'w', tier: 3, lon: -0.13, lat: 51.51, photos: ['img/photo/p_97.jpg', 'img/photo/p_97b.jpg', 'img/photo/p_97c.jpg', 'img/photo/p_97d.jpg', 'img/photo/p_97e.jpg', 'img/photo/p_97f.jpg', 'img/photo/p_97g.jpg'] },
+  { id: 98, date: '2026.07.12', city: '重庆', text: '美团商务拍摄', kind: 'biz', region: 'sw', tier: 2, lon: 106.55, lat: 29.56, photos: ['img/photo/p_98.jpg'] },
+  { id: 99, date: '2026.07.22', city: '伦敦', text: '伦敦合伙人', kind: 'show', region: 'w', tier: 3, lon: -0.13, lat: 51.51, photos: ['img/photo/p_99.jpg', 'img/photo/p_99b.jpg', 'img/photo/p_99c.jpg', 'img/photo/p_99d.jpg', 'img/photo/p_99e.jpg', 'img/photo/p_99f.jpg', 'img/photo/p_99g.jpg', 'img/photo/p_99h.jpg', 'img/photo/p_99i.jpg'] },
+  { id: 100, date: '2026.08.11', city: '长沙', text: '你好星期六', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_100.jpg', 'img/photo/p_100b.jpg'] },
+  { id: 101, date: '2026.08.13', city: '长沙', text: '合伙人看片会', kind: 'show', region: 'c', tier: 2, lon: 112.94, lat: 28.23, photos: ['img/photo/p_101.jpg', 'img/photo/p_101b.jpg'] },
+  { id: 102, date: '2026.08.14', city: '北京', text: '燕京啤酒节', kind: 'offline', region: 'n', tier: 1, lon: 116.4, lat: 39.9, photos: ['img/photo/p_102.jpg', 'img/photo/p_102b.jpg'] },
+  { id: 103, date: '2026.08.23', city: '安徽', text: '央视中秋晚会', kind: 'gala', region: 'e', tier: 3, lon: 117.23, lat: 31.82, photos: ['img/photo/p_103.jpg'] },
+  { id: 104, date: '2026.08.31', city: '上海', text: '天猫金妆奖', kind: 'biz', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_104.jpg', 'img/photo/p_104b.jpg'] },
+  { id: 105, date: '2026.09.08', city: '北京', text: '国音正青春', kind: 'show', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_105.jpg'] },
+  { id: 106, date: '2026.09.10', city: '上海', text: '李佳琦直播间', kind: 'biz', region: 'e', tier: 1, lon: 121.47, lat: 31.23, photos: ['img/photo/p_106.jpg', 'img/photo/p_106b.jpg'] },
+  { id: 107, date: '2026.09.19', city: '石家庄', text: '中国唱将启动仪式', kind: 'show', region: 'n', tier: 2, lon: 114.51, lat: 38.04, photos: ['img/photo/p_107.jpg'] },
+  { id: 108, date: '2026.09.24', city: '上海', text: 'UR都市时装秀', kind: 'biz', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_108.jpg', 'img/photo/p_108b.jpg'] },
+  { id: 109, date: '2026.09.25', city: '宜宾', text: '和美声耀演唱会', kind: 'gala', region: 'sw', tier: 2, lon: 104.64, lat: 28.75, photos: ['img/photo/p_109.jpg'] },
+  { id: 110, date: '2026.10.31', city: '上海', text: 'VOGUE香奈儿讲座', kind: 'offline', region: 'e', tier: 1, lon: 121.47, lat: 31.23, photos: ['img/photo/p_110.jpg', 'img/photo/p_110b.jpg'] },
+  { id: 116, date: '2025.05.09', city: '上海', text: '背后', kind: 'show', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_116.jpg'] },
+  { id: 117, date: '2026.02.09', city: '深圳', text: '问界M9星光之夜', kind: 'biz', region: 's', tier: 2, lon: 114.06, lat: 22.54, photos: ['img/photo/p_117.jpg', 'img/photo/p_117b.jpg'] },
+  { id: 118, date: '2025.06.24', city: '巴黎', text: '巴黎合伙人-夜游', kind: 'vlog', region: 'w', tier: 3, lon: 2.35, lat: 48.86, photos: ['img/photo/p_118.jpg'], caption: "巴黎·vlog·就让我们把这小机器人拍到没电吧。" },
+  { id: 119, date: '2025.06.24', city: '巴黎', text: '巴黎合伙人-大摆锤', kind: 'vlog', region: 'w', tier: 3, lon: 2.35, lat: 48.86, photos: ['img/photo/p_119.jpg'], caption: "巴黎·vlog·大摆锤，大摆锤，一个大摆锤！" },
+  { id: 120, date: '2026.11.13', city: '北京', text: '披萨制作', kind: 'vlog', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_120.jpg'], caption: "北京·vlog·厨神全新力作" },
+  { id: 121, date: '2025.10.25', city: '南京', text: '南京LMF投喂小猫', kind: 'vlog', region: 'e', tier: 2, lon: 118.8, lat: 32.06, photos: ['img/photo/p_121.jpg'], caption: "南京·vlog·大猫小猫" },
+  { id: 122, date: '2026.09.24', city: '上海', text: '20周年UR大秀', kind: 'vlog', region: 'e', tier: 2, lon: 121.47, lat: 31.23, photos: ['img/photo/p_122.jpg'], caption: "上海·vlog·希望今后还可以继续成为知音。" },
+  { id: 123, date: '2026.06.05', city: '北京', text: 'vlog', kind: 'vlog', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_123.jpg'], caption: "北京·vlog·舞王的诞生" },
+  { id: 124, date: '2026.05.20', city: '北京', text: '录音', kind: 'vlog', region: 'n', tier: 2, lon: 116.4, lat: 39.9, photos: ['img/photo/p_124.jpg'], caption: "北京·vlog·猫猫狗狗" },
+  { id: 125, date: '2025.04.04', city: '成都', text: 'vlog', kind: 'vlog', region: 'sw', tier: 2, lon: 104.07, lat: 30.57, photos: ['img/photo/p_125.jpg'], caption: "成都·vlog·我依旧是那个独特的存在" },
+  { id: 126, date: '2025.06.06', city: '呼伦贝尔', text: '乘风2025直播', kind: 'stream', region: 'n', tier: 1, lon: 119.77, lat: 49.21, photos: ['img/photo/p_126.jpg'], caption: "呼伦贝尔·直播·嘿嘿，我会盲打" },
+  { id: 127, date: '2026.05.23', city: '长沙', text: '直播', kind: 'stream', region: 'c', tier: 1, lon: 112.94, lat: 28.23, photos: ['img/photo/p_127.jpg'], caption: "长沙·直播·你们开心我就开心，你们快乐我就快乐" },
+  { id: 128, date: '2026.01.05', city: '陇南', text: '直播', kind: 'stream', region: 'nw', tier: 1, lon: 104.92, lat: 33.4, photos: ['img/photo/p_128.jpg'], caption: "陇南·直播·我的眼睛里有雪山吗？" },
+  { id: 129, date: '2025.08.28', city: '上海', text: '李佳琦直播间', kind: 'stream', region: 'e', tier: 1, lon: 121.47, lat: 31.23, photos: ['img/photo/p_129.jpg'], caption: "上海·直播·丢丢你要走吗" },
+  { id: 130, date: '2026.09.01', city: '上海', text: '直播', kind: 'stream', region: 'e', tier: 1, lon: 121.47, lat: 31.23, photos: ['img/photo/p_130.jpg'], caption: "上海·直播·你看我脸红敷面膜没有用啊" },
+  { id: 131, date: '2025.03.14', city: '嘉兴', text: '直播', kind: 'stream', region: 'e', tier: 1, lon: 120.76, lat: 30.75, photos: ['img/photo/p_131.jpg'], caption: "嘉兴·直播·想吃我？想得美了点儿" },
+  { id: 132, date: '2025.12.08', city: '北京', text: '直播', kind: 'stream', region: 'n', tier: 1, lon: 116.4, lat: 39.9, photos: ['img/photo/p_132.jpg'], caption: "北京·直播·她耍赖！" },
+  { id: 139, date: '2026.06.27', city: '伦敦', text: '伦敦合伙人', kind: 'vlog', region: 'w', tier: 3, lon: -0.13, lat: 51.51, photos: ['img/photo/p_139.jpg'], caption: "伦敦·vlog·当我收到一个胶片相机……" },
+  { id: 140, date: '2026.06.28', city: '伦敦', text: '伦敦合伙人', kind: 'vlog', region: 'w', tier: 3, lon: -0.13, lat: 51.51, photos: ['img/photo/p_140.jpg'], caption: "伦敦·vlog·当我收到一个胶片相机……" },
+  { id: 141, date: '2025.05.27', city: '吉隆坡', text: '东盟-中国-海合会峰会', kind: 'vlog', region: 'w', tier: 3, lon: 101.69, lat: 3.14, photos: ['img/photo/p_141.jpg'], caption: "吉隆坡·vlog·第一次尝试第一视角记录生活" },
+  { id: 142, date: '2025.06.19', city: '北京', text: '直播', kind: 'stream', region: 'n', tier: 1, lon: 116.4, lat: 39.9, photos: ['img/photo/p_142.jpg'], caption: "北京·直播·你那带伤坚持上课的法语老师" },
+  { id: 143, date: '2025.08.11', city: '长沙', text: '直播', kind: 'stream', region: 'c', tier: 1, lon: 112.94, lat: 28.23, photos: ['img/photo/p_143.jpg'], caption: "长沙·直播·“直直往前走，我们走不远的。”" },
+  { id: 144, date: '2025.08.24', city: '湖州', text: '绿洲音乐节湖州站', kind: 'vlog', region: 'e', tier: 2, lon: 120.09, lat: 30.89, photos: ['img/photo/p_144.jpg'], caption: "湖州·vlog·“音乐节是我非常喜欢的一种形式。”" },
+  { id: 145, date: '2025.05.03', city: '天津', text: '直播', kind: 'stream', region: 'n', tier: 1, lon: 117.2, lat: 39.13, photos: ['img/photo/p_145.jpg'], caption: "天津·直播·“尚”课啦法语小课堂第一课" },
+  { id: 146, date: '2026.02.03', city: '嘉善', text: '有歌第二季', kind: 'vlog', region: 'e', tier: 2, lon: 120.92, lat: 30.84, photos: ['img/photo/p_146.jpg'], caption: "嘉善·vlog·这里有两只奶牛" },
+  { id: 147, date: '2026.12.05', city: '上海', text: 'kz品牌演出', kind: 'offline', region: 'e', tier: 1, lon: 121.47, lat: 31.23, photos: ['img/photo/p_147.jpg', 'img/photo/p_147b.jpg'] },
+  { id: 148, date: '2026.11.27', city: '珠海', text: '沃尔玛新年会', kind: 'offline', region: 's', tier: 1, lon: 113.58, lat: 22.27, photos: ['img/photo/p_148.jpg', 'img/photo/p_148b.jpg'] },
+  { id: 113, date: '2026.11.02', city: '上海', text: '电影拍摄', kind: 'egg', region: 'e', tier: 3, lon: 121.47, lat: 31.23, photos: ['img/photo/p_113.jpg'], caption: '不管了2028我们来了！' },   // the special easter egg: never in the normal pools, see EGG_P
+  { id: 114, date: '2025.06.24', city: '巴黎', text: '巴黎合伙人', kind: 'egg', region: 'w', tier: 3, lon: 2.35, lat: 48.86, photos: ['img/photo/p_114.jpg'], caption: 'Wherever you go, take a little bit of me.' },
+  { id: 115, date: '2026.08.04', city: '伦敦', text: '伦敦合伙人', kind: 'egg', region: 'w', tier: 3, lon: -0.13, lat: 51.51, photos: ['img/photo/p_115.jpg'], caption: '与马桶严肃合影' },
+  { id: 133, date: '2026.02.02', city: '嘉善', text: '有歌第二季', kind: 'egg', region: 'e', tier: 3, lon: 120.92, lat: 30.84, photos: ['img/photo/p_133.jpg'], caption: '终于看见正常的母女关系了' },
+  { id: 134, date: '2026.08.02', city: '伦敦', text: '伦敦合伙人', kind: 'egg', region: 'w', tier: 3, lon: -0.13, lat: 51.51, photos: ['img/photo/p_134.jpg'], caption: '理想主义者的谢幕' },
+  { id: 135, date: '2025.09.09', city: '青岛', text: '青岛航天之夜', kind: 'egg', region: 'e', tier: 3, lon: 120.38, lat: 36.07, photos: ['img/photo/p_135.jpg'], caption: '复刻一下曾经的发型' },
+  { id: 136, date: '2019.12.10', city: '北京', text: '丢丢', kind: 'egg', region: 'n', tier: 3, lon: 116.40, lat: 39.90, photos: ['img/photo/p_136.jpg'], caption: '小家伙，你怎么还睡着了', gift: true },   // only ever left behind by 丢丢
+  { id: 137, date: '2019.12.05', city: '北京', text: '丢丢', kind: 'egg', region: 'n', tier: 3, lon: 116.40, lat: 39.90, photos: ['img/photo/p_137.jpg'], caption: '今天正式给大家介绍我的“丢丢”！', gift: true },   // only ever left behind by 丢丢
+  { id: 138, date: '2025.12.22', city: '北京', text: '从盛夏到初冬', kind: 'egg', region: 'n', tier: 3, lon: 116.40, lat: 39.90, photos: ['img/photo/p_138.jpg'], caption: '今年，我们从盛夏唱到了初冬，感谢大家一路的陪伴。', scroll: true },   // a very long photo: it scrolls down once the card is turned over
+];
+// movable room objects: footprint w×h (rect ending at the foot y), where they may stand, how the cat uses them
+const KINDS = {
+  tank:    { w: 34, h: 8,  surf: ['floor'], solid: true,  spot: [0, 12],  act: 'fish' },
+  bowls:   { w: 54, h: 18, flat: true, surf: ['floor'], solid: true,  spot: [36, -4], act: 'eat', face: -1 },
+  yarn:    { w: 12, h: 6,  flat: true, surf: ['floor', 'loft'], solid: false, spot: [-26, 0], act: 'play', face: 1 },
+  pinkbed: { w: 36, h: 18, flat: true, surf: ['floor', 'loft'], solid: false, spot: [0, -8], act: 'sleep' },
+  basket:  { w: 32, h: 14, flat: true, surf: ['floor', 'loft'], solid: false, spot: [0, -10], act: 'sleep' },
+  panda:   { w: 22, h: 6,  surf: ['floor', 'loft'], solid: true,  spot: [19, 2], act: 'panda', face: -1 },
+  gramo:   { w: 28, h: 8,  surf: ['floor'], solid: true,  spot: [-22, 2], act: 'music', face: 1 },
+  painting:{ w: 36, h: 40, surf: ['wall'], wall: true, solid: false, act: 'admire' },
+  footbath:{ w: 20, h: 8,  surf: ['floor', 'loft'], solid: true,  spot: [17, 2], act: 'bath', face: -1 },
+  powder:  { w: 14, h: 6,  flat: true, surf: ['floor', 'loft'], solid: false, spot: [-26, 0], act: 'play', face: 1 },
+  cabinet: { w: 30, h: 8,  surf: ['floor', 'loft'], solid: true,  spot: [-22, 2], act: 'gaze', face: 1 },
+  coffee:  { w: 22, h: 6,  surf: ['floor', 'loft'], solid: true,  spot: [-20, 2], act: 'coffee', face: 1 },
+  bunny:   { w: 24, h: 6,  surf: ['floor', 'loft'], solid: true,  spot: [-30, 0], act: 'play', face: 1 },
+  laptop:  { w: 24, h: 6,  surf: ['floor', 'loft'], solid: true,  spot: [-22, 2], act: 'laptop', face: 1 },
+};
+const SPR = { // sprite top-left relative to the foot point
+  tank: [-19, -33], pinkbed: [-19, -25], basket: [-17, -27], bowls: [-27, -19], yarn: [-6, -9], panda: [-13, -30], gramo: [-14, -34], cola: [-5, -15], painting: [-18, -39], footbath: [-11, -21], powder: [-9, -10], cabinet: [-14, -45], coffee: [-13, -30], bunny: [-14, -23], laptop: [-13, -18],
+};
+const SURF = {
+  floor: { x0: -176, x1: 356, y0: 158, y1: 298, block: [[0, 140, 88, 208], [84, 196, 96, 214], [170, 196, 180, 214], [261, 196, 274, 214], [300, 116, 360, 179]], keep: [[28, 200, 66, 224], [312, 178, 342, 196]] },
+  loft:  { x0: 90, x1: 270, y0: 80, y1: 128, block: [], keep: [[84, 110, 102, 132]] },
+  wall:  { x0: 84, x1: 270, y0: 8, y1: 70, block: [[133, 22, 170, 62], [198, 18, 254, 72]], keep: [] },
+};
+const WALK = {
+  floor: { x0: -174, x1: 354, y0: 156, y1: 292, block: [[0, 140, 88, 207], [84, 198, 95, 211], [171, 198, 180, 211], [263, 198, 273, 211], [302, 118, 358, 179]] },
+  loft:  { x0: 92, x1: 268, y0: 82, y1: 126, block: [] },
+};
+const SPOT = {
+  treeFoot: { x: 46, y: 213 }, p1: { x: 65, y: 166 }, p2: { x: 38, y: 152 }, p3: { x: 40, y: 124 },
+  bridge: { x: 70, y: 125 }, entry: { x: 96, y: 124 }, exit: { x: 8, y: 288 }, rug: { x: 121, y: 252 },
+};
+
+// ======================================================================
+// state + persistence
+// ======================================================================
+function freshState() {
+  return {
+    inv: { mantou: 1, peach: 1, mp3: 1, leopard: 1, suit: 1, shades: 1, hat: 1 },   // a new game starts with one of every plain (blue) food and carry item
+    slots: [null, null, null, null, null, null], trips: 0, travel: null, album: [], newPhoto: false,
+    objs: [
+      { kind: 'tank', x: 127, y: 204, surf: 'floor', placed: true },
+      { kind: 'bowls', x: 36, y: 252, surf: 'floor', placed: true },
+      { kind: 'yarn', x: 139, y: 252, surf: 'floor', placed: true },
+      { kind: 'pinkbed', x: 108, y: 122, surf: 'loft', placed: true },
+      { kind: 'basket', x: 160, y: 101, surf: 'loft', placed: true },
+    ],
+  };
+}
+let S = freshState();
+try { const raw = localStorage.getItem('catroom-v4'); if (raw) S = Object.assign(freshState(), JSON.parse(raw)); } catch (e) {}
+{ const MIG = { fish: 'mantou', can: 'pizza', cake: 'duck', script: 'leopard', camera: 'blanket', mic: 'suit', clover: 'phone', bell: 'keyfob', pawgold: 'bubble' };
+  for (const [o, n] of Object.entries(MIG)) { if (S.inv[o]) { S.inv[n] = (S.inv[n] || 0) + S.inv[o]; delete S.inv[o]; } }
+  S.slots = S.slots.map(id => MIG[id] || (ITEMS[id] ? id : null)); }
+{                                                                   // trips removed from the sheet: forget them in old saves
+  const ok = id => TRIPS.some(t => t.id === id);
+  S.album = (S.album || []).filter(ok); S.shots = (S.shots || []).filter(z => ok(z.id)); S.parcels = (S.parcels || []).filter(z => z.gift && !z.trip || ok(z.trip));
+  if (S.travel && !ok(S.travel.trip)) S.travel.trip = TRIPS.find(t => t.kind === 'gala').id;
+}
+S.objs = S.objs.filter(o => o.kind !== 'cola');
+S.objs.forEach(o => { delete o.playing; delete o.manual; });   // the music state no longer lives in the save
+if (!S.pantry) S.pantry = {};
+if (!S.tasted) S.tasted = {};
+if (!S.bowl) S.bowl = { food: 'kibble', drink: 'water' };
+if (!S.mig139) { S.mig139 = 1; const m = z => z.id === 139 ? (z.v === 1 ? { ...z, id: 140, v: 0 } : z.v === 2 ? { ...z, v: 0 } : null) : z;   // trip 139 used to hold three photos
+  if (S.shots) S.shots = S.shots.map(m).filter(Boolean);
+  S.parcels = (S.parcels || []).map(p => p.trip === 139 ? (p.v === 1 ? { ...p, trip: 140, v: 0 } : { ...p, v: 0 }) : p);
+  if (S.album.includes(139) && S.shots && !S.shots.some(z => z.id === 139)) S.album = S.album.filter(id => id !== 139);
+  if (S.shots && S.shots.some(z => z.id === 140) && !S.album.includes(140)) S.album.push(140); }
+if (!S.shots) S.shots = S.album.map(id => id + ':0');           // the photo wall: one entry per photo received, repeats included
+S.shots = S.shots.map(k => typeof k === 'string' ? (([id, v]) => ({ id, v }))(k.split(':').map(Number)) : k);   // older saves stored 'id:v'
+const albumMax = () => Math.max(0, Math.ceil(shotList().length / 3) * 54 - (H - ALB.wallY) + 6);
+// the photo wall: favourites first, then by the chosen order (newest first, or rarest first then newest); entries are { id, v, fav }
+const KIND_RAR = { egg: 3, paopao: 2, vlog: 1, stream: 1 };
+const shotRar = sh => KIND_RAR[(TRIPS.find(t => t.id === sh.id) || {}).kind] || 0;
+let albumCity = null;                                           // a city picked on the map: the wall shows only its photos
+const inCity = sh => !albumCity || albumCity.includes((TRIPS.find(t => t.id === sh.id) || {}).city);
+const shotList = () => S.shots.map((sh, i) => ({ sh, i })).filter(e => inCity(e.sh)).sort((a, b) =>
+  (!!b.sh.fav - !!a.sh.fav) || (S.albumSort === 'rar' ? shotRar(b.sh) - shotRar(a.sh) : 0) || b.i - a.i).map(e => e.sh);
+let saveLock = false;                                             // set while an imported save is being loaded, so the old one isn't written back over it
+function save() { if (saveLock) return; try { localStorage.setItem('catroom-v4', JSON.stringify(S)); } catch (e) {} }
+// the painting grew: pull an old placement back onto the free wall left of the round window
+for (const o of S.objs) if (o.kind === 'painting' && o.placed && (o.x > 115 || o.x < 102 || o.y < 48)) { o.x = 108; o.y = 60; }
+// backpack: slots 0-2 hold one food / one carry item / one ticket; slots 3-5 are luck slots that open up after more trips
+const SLOT_CAT = ['food', 'carry', 'ticket', 'luck', 'luck', 'luck'], LUCK_UNLOCK = [3, 8, 15];
+const slotLocked = i => i >= 3 && S.trips < LUCK_UNLOCK[i - 3];
+const slotFor = id => { const c = ITEMS[id].cat; return c === 'luck' ? S.slots.findIndex((s, i) => i >= 3 && !s && !slotLocked(i)) : SLOT_CAT.indexOf(c); };
+if (!S.slotsV2) { S.slots.forEach(id => { if (id) S.inv[id] = (S.inv[id] || 0) + 1; }); S.slots = [null, null, null, null, null, null]; S.slotsV2 = true; }
+
+// ======================================================================
+// assets
+// ======================================================================
+const IMG = {};
+const ANIM = {
+  idle: { n: 12, fps: 7, loop: true }, sit: { n: 7, fps: 5, loop: true }, sleep: { n: 4, fps: 2.2, loop: true },
+  run: { n: 6, fps: 12, loop: true }, eat: { n: 8, fps: 7, loop: true }, meow: { n: 7, fps: 10, loop: false },
+  crouch: { n: 4, fps: 7, loop: true }, pounce: { n: 13, fps: 14, loop: false }, jump: { n: 15, fps: 1, loop: false },
+};
+function load(name, src) { return new Promise((ok, bad) => { const im = new Image(); im.onload = () => { IMG[name] = im; ok(); }; im.onerror = bad; im.src = src; }); }
+
+// ======================================================================
+// geometry helpers
+// ======================================================================
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const inR = (x, y, r) => x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+const hit = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+const fpRect = (o, x = o.x, y = o.y) => { const k = KINDS[o.kind]; return [x - k.w / 2, y - k.h, x + k.w / 2, y]; };
+const surfAt = (x, y) => (x >= 88 && x <= LX1 && y >= 76 && y <= 132) ? 'loft' : 'floor';
+const surfFor = (o, x, y) => KINDS[o.kind].wall ? 'wall' : surfAt(x, y);
+const placedObjs = () => S.objs.filter(o => o.placed);
+const has = act => placedObjs().filter(o => KINDS[o.kind].act === act);
+
+// ---------- navigation grid (3 px cells) ----------
+const CELL = 3;
+function buildGrid(surf, objs) {
+  const w = WALK[surf], gw = Math.ceil((w.x1 - w.x0) / CELL), gh = Math.ceil((w.y1 - w.y0) / CELL);
+  const g = new Uint8Array(gw * gh);
+  for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+    const x = w.x0 + i * CELL + 1, y = w.y0 + j * CELL + 1;
+    let b = w.block.some(r => inR(x, y, r));
+    if (!b) for (const o of objs) {
+      if (o.surf !== surf || !KINDS[o.kind].solid) continue;
+      const r = fpRect(o); if (inR(x, y, [r[0] - 5, r[1] - 3, r[2] + 5, r[3] + 3])) { b = true; break; }
+    }
+    g[j * gw + i] = b ? 1 : 0;
+  }
+  return { g, gw, gh, w };
+}
+function cellOf(G, x, y) { return [Math.max(0, Math.min(G.gw - 1, Math.floor((x - G.w.x0) / CELL))), Math.max(0, Math.min(G.gh - 1, Math.floor((y - G.w.y0) / CELL)))]; }
+function nearestFree(G, x, y) {
+  const [ci, cj] = cellOf(G, x, y);
+  for (let r = 0; r < 12; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+    if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+    const i = ci + di, j = cj + dj;
+    if (i >= 0 && j >= 0 && i < G.gw && j < G.gh && !G.g[j * G.gw + i]) return [i, j];
+  }
+  return null;
+}
+function bfs(G, s, t) {
+  const N = G.gw * G.gh, prev = new Int32Array(N).fill(-2), q = [s[1] * G.gw + s[0]];
+  prev[q[0]] = -1; let head = 0; const goal = t[1] * G.gw + t[0];
+  while (head < q.length) {
+    const c = q[head++]; if (c === goal) break;
+    const ci = c % G.gw, cj = (c - ci) / G.gw;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+      const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= G.gw || j >= G.gh) continue;
+      const n = j * G.gw + i; if (G.g[n] || prev[n] !== -2) continue;
+      prev[n] = c; q.push(n);
+    }
+  }
+  if (prev[goal] === -2) return null;
+  const path = []; for (let c = goal; c !== -1; c = prev[c]) path.push(c);
+  return path.reverse().map(c => { const i = c % G.gw, j = (c - i) / G.gw; return [G.w.x0 + i * CELL + 1.5, G.w.y0 + j * CELL + 1.5]; });
+}
+function route(surf, fx, fy, tx, ty, objs = placedObjs()) {
+  const G = buildGrid(surf, objs), s = nearestFree(G, fx, fy), t = nearestFree(G, tx, ty);
+  if (!s || !t) return null;
+  const p = bfs(G, s, t); if (!p) return null;
+  const pts = p.filter((_, i) => i % 3 === 0 || i === p.length - 1);
+  pts[pts.length - 1] = [tx, ty];
+  return pts;
+}
+const spotOf = o => { const k = KINDS[o.kind], sp = k.spot || [0, 0]; return { x: o.x + sp[0], y: o.y + sp[1], face: k.face }; };
+const anchorOf = surf => surf === 'floor' ? SPOT.treeFoot : SPOT.entry;
+
+// ---------- placement rules ----------
+function canPlace(obj, x, y) {
+  const k = KINDS[obj.kind];
+  if (k.wall) {
+    const s = SURF.wall, r = [x - k.w / 2, y - k.h, x + k.w / 2, y];
+    if (r[0] < s.x0 || r[2] > s.x1 || r[1] < s.y0 || r[3] > s.y1) return false;
+    if (s.block.some(b => hit(r, b))) return false;
+    return !placedObjs().some(o => o !== obj && o.surf === 'wall' && hit(r, fpRect(o)));
+  }
+  const surf = surfAt(x, y);
+  if (!k.surf.includes(surf)) return false;
+  const s = SURF[surf], r = fpRect(obj, x, y);
+  if (r[0] < s.x0 || r[2] > s.x1 || r[1] < s.y0 - (surf === 'loft' ? 4 : 0) || r[3] > s.y1) return false;
+  if (s.block.some(b => hit(r, b))) return false;
+  if (k.solid && s.keep.some(b => hit(r, b))) return false;
+  for (const o of placedObjs()) { if (o === obj || o.surf !== surf) continue; if (hit(r, fpRect(o))) return false; }
+  const trial = placedObjs().filter(o => o !== obj).concat([{ ...obj, x, y, surf, placed: true }]);
+  for (const sf of ['floor', 'loft']) {
+    const G = buildGrid(sf, trial), a = nearestFree(G, anchorOf(sf).x, anchorOf(sf).y);
+    if (!a) return false;
+    for (const o of trial) {
+      if (o.surf !== sf) continue;
+      const sp = spotOf(o), t = nearestFree(G, sp.x, sp.y);
+      if (!t || !bfs(G, a, t)) return false;
+    }
+  }
+  return true;
+}
+
+// ======================================================================
+// the cat
+// ======================================================================
+const cat = { x: 121, y: 252, face: 1, level: 'floor', anim: 'idle', t: 0, frame: 0, away: false };
+let queue = [], cur = null, pending = null, fx = [];
+function setAnim(a) { if (cat.anim !== a) { cat.anim = a; cat.t = 0; } }
+const fn = f => ({ start: f, update: () => true });
+const walkTo = (x, y, surf) => {
+  let pts = null, i = 0;
+  return {
+    start() {
+      setAnim('run');
+      pts = surf ? route(surf, cat.x, cat.y, x, y) : [[x, y]];
+      if (!pts) pts = [[x, y]];
+    },
+    update(dt) {
+      if (i >= pts.length) return true;
+      const [tx, ty] = pts[i], dx = tx - cat.x, dy = ty - cat.y, d = Math.hypot(dx, dy), v = 38 * dt;
+      if (Math.abs(dx) > 0.5) cat.face = dx > 0 ? 1 : -1;
+      if (d <= v) { cat.x = tx; cat.y = ty; i++; return i >= pts.length; }
+      cat.x += dx / d * v; cat.y += dy / d * v; return false;
+    }
+  };
+};
+const jump = (x, y, level) => {
+  let sx, sy, t = 0; const dur = 0.62;
+  return {
+    isJump: true,
+    start() { sx = cat.x; sy = cat.y; setAnim('jump'); if (x !== sx) cat.face = x > sx ? 1 : -1; },
+    update(dt) {
+      t += dt; const k = Math.min(1, t / dur), lift = 10 + Math.max(0, sy - y) * 0.35;
+      cat.x = sx + (x - sx) * k; cat.y = sy + (y - sy) * k - Math.sin(Math.PI * k) * lift;
+      cat.frame = 3 + Math.min(8, Math.floor(k * 9));
+      if (k >= 1) { cat.x = x; cat.y = y; if (level) cat.level = level; return true; }
+      return false;
+    }
+  };
+};
+const act = (anim, dur, face, each) => {
+  let t = 0, tick = 0;
+  return {
+    start() { cat.anim = anim; cat.t = 0; if (face) cat.face = face; },
+    update(dt) {
+      t += dt; tick += dt;
+      if (each && tick > each.every) { tick = 0; each.fn(); }
+      const a = ANIM[anim];
+      if (dur == null) return !a.loop && cat.t * a.fps >= a.n;
+      return t >= dur;
+    }
+  };
+};
+const pounce = () => {
+  let sx;
+  return {
+    start() { sx = cat.x; setAnim('pounce'); petMeow(cat.x); },
+    update() { const f = Math.floor(cat.t * ANIM.pounce.fps); if (f >= 4 && f <= 10) cat.x = sx + cat.face * (f - 4) * 2.4; return f >= ANIM.pounce.n; }
+  };
+};
+function pathTo(level) {
+  const s = [];
+  if (cat.level === level) return s;
+  if (cat.level === 'loft') {
+    s.push(walkTo(SPOT.entry.x, SPOT.entry.y, 'loft'), walkTo(SPOT.bridge.x, SPOT.bridge.y), walkTo(SPOT.p3.x, SPOT.p3.y), fn(() => cat.level = 'tree'));
+    if (level === 'tree') return s;
+  }
+  if (cat.level === 'floor') {
+    s.push(walkTo(SPOT.treeFoot.x, SPOT.treeFoot.y, 'floor'), jump(SPOT.p1.x, SPOT.p1.y, 'tree'), jump(SPOT.p2.x, SPOT.p2.y), jump(SPOT.p3.x, SPOT.p3.y));
+    if (level === 'tree') return s;
+  }
+  if (level === 'loft') s.push(walkTo(SPOT.bridge.x, SPOT.bridge.y), walkTo(SPOT.entry.x, SPOT.entry.y), fn(() => cat.level = 'loft'));
+  else if (level === 'floor') s.push(jump(SPOT.p2.x, SPOT.p2.y), jump(SPOT.p1.x, SPOT.p1.y), jump(SPOT.treeFoot.x, SPOT.treeFoot.y + 2, 'floor'));
+  return s;
+}
+const goTo = (surf, x, y) => [...pathTo(surf), walkTo(x, y, surf)];
+const goObj = o => { const sp = spotOf(o); return goTo(o.surf, sp.x, sp.y); };
+let heartMeow = { sam: 0, diu: 0 };
+function heart(x, y, who = 'sam') {                               // hearts come with a happy mew (not on every heart: at most one every few seconds)
+  fx.push({ type: 'heart', x: Math.round(x), y: Math.round(y), t: 0, life: 1.4 });
+  petMeow(x, who);
+}
+function petMeow(x, who = 'sam') {                                // the petting meow, shared by hearts, worry clouds and pounces (one every few seconds at most)
+  const now = performance.now() / 1000; if (who === 'none' || now - heartMeow[who] < 3.2) return; heartMeow[who] = now;
+  if (who === 'diu') sfxAt(x, DIU_MEOWS, 0.45); else sfxAt(x, ['meow1', 'meow2'], 0.5);
+}
+const ANGRY = { taps: 7, window: 4, cool: 6 };                    // 7 pets within 4 s make her cross for 6 s
+let petTaps = [], angryUntil = 0;
+const ANGER = ['.#...#.', '##...##', '.......', '.......', '.......', '##...##', '.#...#.'];
+function anger(x, y) { fx.push({ type: 'anger', x: Math.round(x), y: Math.round(y), t: 0, life: 1.0 }); }
+function worry(x, y) { fx.push({ type: 'worry', x: Math.round(x), y: Math.round(y), t: 0, life: 1.05 }); petMeow(x); }
+function eatBowl() {                                              // Sam finishes whatever was put out; the bowls go back to kibble and water
+  S.tasted[S.bowl.food] = 1; S.tasted[S.bowl.drink] = 1;
+  S.bowl = { food: 'kibble', drink: 'water' }; checkAch(); save();
+}
+function keytap(o) { fx.push({ type: 'key', x: Math.round(o.x + rnd(-8, 8)), y: o.y - 6, t: 0, life: 0.45 }); }   // a key goes down: a tiny white blip on the keyboard
+function brew(o) { sfxAt(o.x, 'coffee', 0.55); for (let i = 0; i < 7; i++) fx.push({ type: 'steam', x: o.x + 3 + Math.round(rnd(-2, 2)), y: o.y - 32, t: -i * 0.28, life: 1.3, ph: rnd(0, 6) }); }   // steam over the cup while the coffee is made
+function note(x, y) { fx.push({ type: 'note', x: Math.round(x), y: Math.round(y), t: 0, life: 1.8, c: pick(Object.values(KIND_COL)), dx: rnd(-6, 6) }); }
+
+
+// ======================================================================
+// 丢丢: an orange stray who drops by now and then (same moves as Sam, orange coat)
+// ======================================================================
+const stray = { here: false, out: false, init: false, x: 8, y: 288, face: 1, anim: 'idle', t: 0, q: [], cur: null };
+const DIU_EGGS = [136, 137];
+if (!S.stray) S.stray = { next: Date.now() + rnd(45, 120) * 1000, until: 0 };     // first visit fairly soon, then every few minutes
+const sAnim = a => { if (stray.anim !== a) { stray.anim = a; stray.t = 0; } };
+const sFn = f => ({ start: f, update: () => true });
+const sWalk = (x, y) => { let pts = null, i = 0; return {
+  start() { sAnim('run'); pts = route('floor', stray.x, stray.y, x, y) || [[x, y]]; },
+  update(dt) {
+    if (i >= pts.length) return true;
+    const [tx, ty] = pts[i], dx = tx - stray.x, dy = ty - stray.y, d = Math.hypot(dx, dy), v = 34 * dt;
+    if (Math.abs(dx) > 0.5) stray.face = dx > 0 ? 1 : -1;
+    if (d <= v) { stray.x = tx; stray.y = ty; i++; return i >= pts.length; }
+    stray.x += dx / d * v; stray.y += dy / d * v; return false;
+  } }; };
+const sAct = (anim, dur, face, each) => { let t = 0, tk = 0; return {
+  start() { stray.anim = anim; stray.t = 0; if (face) stray.face = face; },
+  update(dt) { t += dt; tk += dt; if (each && tk > each.every) { tk = 0; each.fn(); } const a = ANIM[anim]; if (dur == null) return !a.loop && stray.t * a.fps >= a.n; return t >= dur; } }; };
+const sPounce = () => { let sx; return { start() { sx = stray.x; sAnim('pounce'); petMeow(stray.x, 'diu'); },
+  update() { const f = Math.floor(stray.t * ANIM.pounce.fps); if (f >= 4 && f <= 10) stray.x = sx + stray.face * (f - 4) * 2.4; return f >= ANIM.pounce.n; } }; };
+function splash(x, y) { sfxAt(x, 'f_drop_004', 0.45); for (let i = 0; i < 9; i++) fx.push({ type: 'drop', x, y, vx: rnd(-16, 16), vy: rnd(-34, -18), t: 0, life: 0.75 }); }
+function say(text) { fx = fx.filter(p => p.type !== 'say'); fx.push({ type: 'say', text, t: 0, life: 3.2 }); }
+function strayNext() {
+  const tank = placedObjs().find(o => o.kind === 'tank' && o.surf === 'floor');
+  const opts = [
+    [() => [sWalk(Math.random() < 0.5 ? rnd(10, 170) : rnd(-160, 340), rnd(214, 286)), sAct('idle', rnd(1.5, 3))], 20],
+    [() => [sAct('sit', rnd(3, 6))], 10],
+    [() => [sAct('idle', rnd(2, 4))], 6],
+    [() => [sWalk(SPOT.rug.x + rnd(-24, 24), SPOT.rug.y + rnd(-6, 8)), sAct('sleep', rnd(10, 18), pick([-1, 1])), sAct('idle', 1.5)], 8],
+  ];
+  if (tank) opts.push([() => [sWalk(tank.x - 30, tank.y + 7), sAct('crouch', rnd(1, 2), 1), sPounce(), sFn(() => splash(tank.x - 6, tank.y - 25)), sAct('sit', rnd(2, 4), 1)], 14]);   // tries to catch the tiny fish
+  if (!cat.away && !cat.hidden && cat.level === 'floor') opts.push([() => { const sd = stray.x < cat.x ? -1 : 1;
+    return [sWalk(cat.x + sd * 26, cat.y), sAct('sit', rnd(3, 5), -sd, { every: 0.9, fn: () => heart(stray.x - sd * 4, stray.y - 28, 'diu') })]; }, 6]);
+  return weighted(opts)();
+}
+function strayArrive() {
+  S.stray.until = Date.now() + rnd(50, 90) * 1000;
+  Object.assign(stray, { here: true, out: false, x: SPOT.exit.x, y: SPOT.exit.y, cur: null, q: [sWalk(rnd(30, 70), rnd(252, 280))] });
+  stat('diu'); setTimeout(diuSfx, 900);
+  if (!cat.away && !leaving && ui !== 'decor')                       // Sam is home: she is delighted
+    command([...goTo('floor', rnd(44, 70), rnd(234, 250)), act('sit', rnd(3, 4), -1, { every: 0.6, fn: () => heart(cat.x + cat.face * 6, cat.y - 30) }), act('idle', 1)]);
+}
+function strayLeave() {
+  stray.out = true; stray.cur = null; stray.q = [sWalk(SPOT.exit.x, SPOT.exit.y), sFn(strayGone)];
+  if (!cat.away && !leaving && !cat.hidden) {                           // Sam sees her go
+    say('丢丢，你要走吗');
+    command([act('sit', 3.5, stray.x < cat.x ? -1 : 1, { every: 1.1, fn: () => worry(cat.x + cat.face * 2, cat.y - 42) }), act('idle', 1)]);
+  }
+}
+function strayGone() {
+  stray.here = false; S.stray.until = 0; S.stray.next = Date.now() + rnd(180, 420) * 1000;
+  if (cat.away || leaving) S.strayMissed = true;                       // she left while Sam was out: Sam will be sad when she gets back
+  strayGift(); save();
+}
+function strayGift() {                                                  // a little parcel: one or two plain things, sometimes her photo
+  if ((S.parcels || []).length >= MAX_PARCELS) return;
+  const bowl = Array.from({ length: Math.random() < 0.4 ? 2 : 1 }, () => pick(BOWL_SPECIAL)), items = [];
+  const mine = DIU_EGGS.filter(id => !S.album.includes(id)), egg = Math.random() < (mine.length ? 0.3 : 0.05) ? pick(mine.length ? mine : DIU_EGGS) : null;
+  (S.parcels = S.parcels || []).push({ trip: egg, v: 0, items, bowl, decor: null, opened: false, gift: true });
+}
+function strayRestore() {                                               // after a reload
+  if (!S.stray.until) return;
+  if (Date.now() < S.stray.until) { Object.assign(stray, { here: true, x: rnd(30, 150), y: rnd(232, 280) }); return; }
+  S.stray.until = 0; S.stray.next = Date.now() + rnd(180, 420) * 1000; if (S.travel) S.strayMissed = true; strayGift(); save();
+}
+function strayTick(dt) {
+  if (!stray.init) { stray.init = true; strayRestore(); }
+  if (!stray.here) { if (!S.stray.until && Date.now() >= S.stray.next && ui !== 'parcel') strayArrive(); return; }
+  if (!stray.out && Date.now() >= S.stray.until) strayLeave();
+  stray.t += dt;
+  if (!stray.cur) { if (!stray.q.length) stray.q = stray.out ? [] : strayNext(); stray.cur = stray.q.shift(); if (stray.cur) stray.cur.start(); }
+  if (stray.cur && stray.cur.update(dt)) stray.cur = null;
+}
+function drawStray() {
+  const a = ANIM[stray.anim], im = IMG['d_' + stray.anim];
+  let f = Math.floor(stray.t * a.fps); f = a.loop ? f % a.n : Math.min(f, a.n - 1);
+  const x = Math.round(stray.x), y = Math.round(stray.y);
+  ctx.save();
+  if (stray.face < 0) { ctx.translate(x, 0); ctx.scale(-1, 1); ctx.drawImage(im, f * 48, 0, 48, 48, -24, y - 48, 48, 48); }
+  else ctx.drawImage(im, f * 48, 0, 48, 48, x - 24, y - 48, 48, 48);
+  ctx.restore();
+}
+
+const B = {
+  wander: () => goTo('floor', Math.random() < 0.5 ? rnd(20, 160) : rnd(-160, 340), rnd(214, 286)).concat(act('idle', rnd(2, 4))),
+  litter: () => goTo('floor', LITTER.spot.x, LITTER.spot.y).concat(walkTo(LITTER.door.x, LITTER.door.y), fn(() => cat.hidden = true), act('sit', rnd(3, 5)),
+    fn(() => { cat.hidden = false; stat('litter'); sfx('mrrp', 0.45); }), walkTo(LITTER.spot.x, LITTER.spot.y), act('idle', rnd(1, 2), -1)),
+  sit: () => [act('sit', rnd(4, 8))],
+  idle: () => [act('idle', rnd(2.5, 5))],
+  perch: () => [...pathTo('tree'), act('sit', rnd(5, 9), pick([-1, 1]))],
+  loftStroll: () => goTo('loft', rnd(100, 262), rnd(108, 122)).concat(act(pick(['idle', 'sit']), rnd(3, 6))),
+  obj: (o, manual) => {                      // manual: the player tapped it (only those count toward achievements)
+    const k = KINDS[o.kind], sp = spotOf(o), face = k.face || pick([-1, 1]);
+    switch (k.act) {
+      case 'eat': { const sp = S.bowl.food !== 'kibble' || S.bowl.drink !== 'water';
+        return goObj(o).concat(fn(() => sfx('mew2', 0.5)), fn(() => sfxAt(o.x, 'eat', 0.4)), act('eat', rnd(4, 6), face, sp ? { every: 0.8, fn: () => heart(cat.x + face * 4, cat.y - 30) } : undefined), fn(eatBowl), act('idle', 1.5)); }
+      case 'fish': return goObj(o).concat(act('sit', rnd(6, 10), face, { every: 1.4, fn: () => Math.random() < 0.6 && sfxAt(o.x, ['f_drop_001', 'f_drop_003'], 0.3, rnd(0.8, 1.2)) }));
+      case 'play': return goObj(o).concat(act('crouch', rnd(0.8, 1.6), 1), pounce(), fn(() => manual && o.kind === 'powder' && stat('powder')), act('idle', 1.2));
+      case 'sleep': return goObj(o).concat(act('sleep', rnd(12, 22), pick([-1, 1])), act('idle', 2));
+      case 'panda': {
+        const hug = act('sit', rnd(4, 6), face, { every: 0.7, fn: () => heart(o.x + 6, o.y - 30) });
+        const nudge = [fn(() => cat.x -= 2), act('sit', 0.25, face), fn(() => cat.x += 2), act('sit', 0.25, face)];
+        const rest = Math.random() < 0.3 ? [act('sleep', rnd(8, 14), face)] : [];
+        return goObj(o).concat(nudge, nudge, hug, rest);
+      }
+      case 'cola': return goObj(o).concat(act('eat', rnd(3, 5), face, { every: 0.9, fn: () => heart(cat.x + face * 4, cat.y - 30) }), fn(() => manual && stat('cola')), act('sit', 1.5, face));
+      case 'admire': {
+        const x = Math.max(98, Math.min(262, o.x)), y = 104;   // sit on the loft below it
+        return goTo('loft', x, y).concat(act('sit', rnd(4, 6), pick([-1, 1]), { every: 0.8, fn: () => heart(cat.x + cat.face * 6, cat.y - 30) }), fn(() => manual && stat('paint')));
+      }
+      case 'gaze': return goObj(o).concat(act('sit', rnd(4, 6), face, { every: 0.8, fn: () => heart(cat.x + face * 6, cat.y - 30) }), act('idle', 1));
+      case 'bath': return goObj(o).concat(act('sit', rnd(4, 6), face, { every: 1.1, fn: () => worry(cat.x + face * 2, cat.y - 42) }), fn(() => manual && stat('bath')), act('idle', 1.2));
+      case 'coffee': return goObj(o).concat(act('crouch', 0.4, face), fn(() => brew(o)), act('sit', 2, face),
+        act('eat', rnd(3, 5), face, { every: 0.9, fn: () => heart(cat.x + face * 4, cat.y - 30) }), act('sit', 1.5, face));
+      case 'laptop': {                                               // writing a song (notes float up) or working (keys clatter)
+        const song = Math.random() < 0.5;
+        return goObj(o).concat(act('sit', rnd(6, 9), face, { every: song ? 0.9 : 0.35, fn: () => { if (song) { note(o.x + rnd(-6, 6), o.y - 22); sfxAt(o.x, ['f_pluck_001', 'f_pluck_002'], 0.35, pick([0.84, 1, 1.12, 1.26, 1.5])); } else { keytap(o); sfxAt(o.x, ['f_click_002', 'f_click_003', 'f_click_004', 'f_click_005'], 0.3, rnd(0.9, 1.1)); } } }), act('idle', 1));
+      }
+      case 'music': return goObj(o).concat(act('crouch', 0.5, face), act('sit', rnd(6, 10), face));   // she listens; only the player starts or stops the music
+    }
+    return B.idle();
+  },
+};
+// ---------- sound: synthesized meows and two short original tunes for the CD player ----------
+let AC = null, SFXBUF = null; const RAW = {};                              // RAW: the effects' bytes, fetched during the loading bar
+// every sound effect lives in one file, audio/sfx.mp3, at these [start, length] in seconds
+const SFX_MAP = {"meow1":[0.3,1.4117],"meow2":[2.0117,2.1],"meow3":[4.4117,1.9],"mrrp":[6.6117,0.42],"mew2":[7.3317,0.42],"purr":[8.0517,5.6536],"purr2":[14.0053,8.3126],"hiss":[22.6179,0.6261],"click":[23.544,0.1882],"card":[24.0322,0.6891],"j_blue":[25.0213,0.4615],"j_purple":[25.7829,0.7972],"j_gold":[26.8801,0.9557],"j_egg":[28.1358,1.3873],"j_ach":[29.8231,0.9089],"f_drop_001":[31.032,0.1321],"f_drop_003":[31.464,0.1882],"f_drop_004":[31.9522,0.2838],"f_glass_004":[32.536,0.6923],"f_scratch_001":[33.5283,0.1393],"f_scratch_002":[33.9676,0.1393],"f_scratch_003":[34.4069,0.1234],"f_click_002":[34.8303,0.0116],"f_click_003":[35.142,0.0071],"f_click_004":[35.4491,0.0218],"f_click_005":[35.7708,0.0071],"f_pluck_001":[36.078,0.0995],"f_pluck_002":[36.4775,0.1617],"coffee":[37.4391,4.6],"eat":[42.8391,4.2],"d_meow1":[47.5391,0.68],"d_meow2":[48.7191,1.0],"d_meow3":[50.2191,0.68]};
+const SFX_NAMES = ['meow1', 'meow2', 'meow3', 'mrrp', 'mew2', 'purr', 'purr2', 'hiss', 'click', 'card', 'j_blue', 'j_purple', 'j_gold', 'j_egg', 'j_ach', 'f_drop_001', 'f_drop_003', 'f_drop_004', 'f_glass_004', 'f_scratch_001', 'f_scratch_002', 'f_scratch_003', 'f_click_002', 'f_click_003', 'f_click_004', 'f_click_005', 'f_pluck_001', 'f_pluck_002', 'coffee', 'eat', 'd_meow1', 'd_meow2', 'd_meow3'];   // + Kenney UI / card / jingle sounds (CC0)
+const clk = () => sfx('click', 0.5);
+const inView = x => x > camX - 16 && x < camX + W + 16;
+const sfxAt = (x, n, vol, rate = 1) => inView(x) ? sfx(Array.isArray(n) ? pick(n) : n, vol, rate) : null;   // room sounds only when you can see them
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}   // iPhone: play even with the ring/silent switch on silent
+function audioOn() {                                       // browsers only allow sound after a tap; iPhones only count the end of a tap
+  if (AC) { if (AC.state !== 'running') AC.resume().catch(() => {}); return; }
+  try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+  try { const s = AC.createBufferSource(); s.buffer = AC.createBuffer(1, 1, 22050); s.connect(AC.destination); s.start(0); } catch (e) {}   // a silent blip wakes it up
+  if (AC.state !== 'running') AC.resume().catch(() => {});
+  (RAW.all ? Promise.resolve(RAW.all.slice(0)) : fetch('audio/sfx.mp3?v=3').then(r => r.arrayBuffer())).then(b => AC.decodeAudioData(b)).then(buf => { SFXBUF = buf; }).catch(() => {});
+}
+function sfx(n, vol = 1, rate = 1, loop = false) {
+  const seg = SFX_MAP[n]; if (!AC || !SFXBUF || !seg) return null;
+  const src = AC.createBufferSource(), g = AC.createGain(); src.buffer = SFXBUF; src.playbackRate.value = rate; g.gain.value = vol;
+  if (loop) { src.loop = true; src.loopStart = seg[0]; src.loopEnd = seg[0] + seg[1]; }
+  src.connect(g); g.connect(AC.destination); if (loop) src.start(0, seg[0]); else src.start(0, seg[0], seg[1]); return src;
+}
+const petSfx = () => sfx(pick(['meow1', 'meow2']), 0.6);                 // real cat recordings (Kerzoven, CC0): a mew with a purr when petted
+const meowSfx = () => sfx('meow3', 0.6);                                  // a soft mew: hello, I'm home
+const DIU_MEOWS = ['d_meow1', 'd_meow2', 'd_meow3'];                   // 丢丢 has her own voice (a kitten meow)
+const diuSfx = () => sfx(pick(DIU_MEOWS), 0.5);
+let purrSrc = null, purrKind = null;                                         // a purr loop: sleepy while a cat on screen sleeps, lively while Sam and 丢丢 sit together
+function purrTick() {
+  const seen = (x) => x > camX - 20 && x < camX + W + 20;
+  const sleepy = (!cat.away && !cat.hidden && cat.anim === 'sleep' && seen(cat.x)) || (stray.here && stray.anim === 'sleep' && seen(stray.x));
+  const cuddle = stray.here && !stray.out && !cat.away && !cat.hidden && cat.anim === 'sit' && stray.anim === 'sit'
+    && Math.abs(cat.x - stray.x) < 36 && Math.abs(cat.y - stray.y) < 14 && seen(cat.x);
+  const want = sleepy ? 'purr' : cuddle ? 'purr2' : null;
+  if (want === purrKind) return;
+  if (purrSrc) { try { purrSrc.stop(); } catch (e) {} purrSrc = null; }
+  purrKind = want; if (want) purrSrc = sfx(want, want === 'purr' ? 0.3 : 0.28, 1, true);
+  if (want && !purrSrc) purrKind = null;                                          // sound not ready yet: try again next frame
+}
+// the CD player plays whole songs, one after another; only tapping the player starts or stops it, nothing else interrupts
+const SONGS = Array.from({ length: 21 }, (_, i) => 'audio/song' + (i + 1) + '.mp3');   // Hedgehog · Baby 宝贝 · Banquet 盛宴 · 无常 · Army of Shadows 如影 · 墙 · Addiction 沉迷 · Atypical · Darkness In The Closet · extremology 极端者 · I Love You 2 · King Of Stupidity · La Muse de la Nuit · life's alright 晨曦 · Ma Bulle · single boy 单身男 · To McQueen 倾慕者的幻想 · when lovers find their lovers 当爱人找到爱人 · Will You · 鹿 be free · 梦蝶
+let bgm = null, songBag = [], songLast = null;                    // shuffle: every song once in a random order, then a new shuffle (never the same song twice in a row)
+function refillSongs() { if (songBag.length) return; songBag = SONGS.slice().sort(() => Math.random() - 0.5); if (songBag[0] === songLast && songBag.length > 1) songBag.push(songBag.shift()); }
+function nextSong() { refillSongs(); songLast = songBag.shift(); return songLast; }
+const SONG_URL = new Map();                                        // song -> object URL of its downloaded file
+function prefetchSong() {                                          // download the song that will play next, quietly
+  refillSongs(); const s = songBag[0]; if (!s || SONG_URL.has(s)) return;
+  SONG_URL.set(s, null);
+  fetch(s).then(r => r.ok ? r.blob() : Promise.reject()).then(b => {
+    SONG_URL.set(s, URL.createObjectURL(b));
+    for (const [k, u] of SONG_URL) if (u && k !== s && !(bgm && bgm.song === k)) { URL.revokeObjectURL(u); SONG_URL.delete(k); }   // keep only what is playing and what is next
+  }).catch(() => SONG_URL.delete(s));
+}
+const isPlaying = o => !!bgm && bgm.obj === o;
+function stopMusic() { if (bgm) { const el = bgm.el; bgm = null; el.pause(); el.removeAttribute('src'); el.load(); } }
+function playMusic(o) {
+  stopMusic();
+  const song = nextSong(), el = new Audio(SONG_URL.get(song) || song); el.volume = 0.6;
+  bgm = { el, obj: o, song };
+  prefetchSong();
+  el.addEventListener('ended', () => { if (bgm && bgm.el === el) { bgm = null; stat('cd'); } });   // played to the end: 灵魂交融
+  el.play().catch(() => { if (bgm && bgm.el === el) bgm = null; });
+}
+function chooseNext() {
+  if (ui === 'decor') return [...pathTo('tree'), act('sit', 3, 1)];
+  const opts = [[B.wander, 24], [B.sit, 10], [B.idle, 10], [B.perch, 4], [B.loftStroll, 6], [B.litter, 4]];
+  for (const o of placedObjs()) {
+    const w = { eat: 10, fish: 9, play: 9, sleep: 6, panda: 10, music: 7, cola: 8, admire: 6, bath: 6, gaze: 6, coffee: 7, laptop: 7 }[KINDS[o.kind].act] || 0;
+    if (w) opts.push([() => B.obj(o), w]);
+  }
+  if (stray.here && !stray.out) opts.push([() => { const sd = cat.x < stray.x ? -1 : 1; return goTo('floor', stray.x + sd * 26, Math.max(214, stray.y)).concat(act('sit', rnd(3, 5), -sd, { every: 0.8, fn: () => heart(cat.x - sd * 6, cat.y - 30) })); }, 8]);
+  if (!has('sleep').length) opts.push([() => goTo('floor', SPOT.rug.x, SPOT.rug.y).concat(act('sleep', rnd(10, 18), 1)), 5]);
+  let r = Math.random() * opts.reduce((a, b) => a + b[1], 0);
+  for (const [f, w] of opts) if ((r -= w) < 0) return f();
+  return B.idle();
+}
+let leaving = false;                                       // Sam is on the way out of the door: nothing may call her back
+function run(steps) { if (leaving) return; cat.hidden = false; queue = steps; cur = null; }
+function command(steps) { if (leaving) return; if (cur && cur.isJump) pending = steps; else run(steps); }
+
+// ======================================================================
+// travel
+// ======================================================================
+function weighted(list) { let r = Math.random() * list.reduce((a, b) => a + b[1], 0); for (const [v, w] of list) if ((r -= w) < 0) return v; return list[0][0]; }
+const EGG_P = 0.01;                                               // chance per trip of the special easter egg
+// newcomer pity: within the first 10 trips there is surely one gold-or-rainbow photo and one decoration,
+// each on a trip picked at random (3rd to 10th) unless luck brings it earlier
+function pityAt(k) { S.pity = S.pity || { photo: 3 + Math.floor(Math.random() * 8), decor: 3 + Math.floor(Math.random() * 8) }; return S.pity[k]; }
+function planTrip() {
+  const its = S.slots.filter(Boolean).map(id => ({ id, ...ITEMS[id] }));
+  const foods = its.filter(i => i.cat === 'food');
+  const tier = Math.max(...foods.map(f => f.tier));
+  const carry = its.filter(i => i.cat === 'carry'), tix = its.filter(i => i.cat === 'ticket'), luckIt = its.filter(i => i.cat === 'luck');
+  const sameCarry = carry.length >= 2 && carry.every(c => c.id === carry[0].id);
+  const kind = carry.length ? weighted(carry.map(c => [c.kind, RAR_W[c.rar]])) : null;
+  const region = tix.length ? weighted(tix.map(t => [t.region, RAR_W[t.rar]])) : null;
+  const luck = luckIt.map(l => l.luck).sort((a, b) => b - a).reduce((s, v, i) => s + v / 2 ** i, 0);   // best counts fully, then 1/2, 1/4
+  const okRegion = t => region ? t.region === region : t.region !== 'w';
+  const tiers = [t => t.tier === tier && (!kind || t.kind === kind) && okRegion(t), t => (!kind || t.kind === kind) && okRegion(t), t => okRegion(t), () => true];
+  let trip = null;
+  for (const f of tiers) {
+    const pool = TRIPS.filter(t => t.kind !== 'egg' && f(t)); if (!pool.length) continue;
+    const fresh = pool.filter(t => !S.album.includes(t.id));
+    if (sameCarry && fresh.length) { trip = pick(fresh); break; }
+    trip = weighted(pool.map(t => [t, S.album.includes(t.id) ? 1 : 10])); break;
+  }
+  const nth = (S.trips || 0) + 1;                                  // which trip this is
+  if (!S.gotGold && nth >= pityAt('photo')) {                      // newcomer pity: a gold photo by the 10th trip at the latest
+    const gold = TRIPS.filter(t => t.kind === 'paopao'), fresh = gold.filter(t => !S.album.includes(t.id));
+    trip = pick(fresh.length ? fresh : gold);
+  }
+  if (Math.random() < EGG_P) {                                    // the special easter eggs: any trip can turn into one, very rarely (unseen ones first)
+    const eggs = TRIPS.filter(t => t.kind === 'egg' && !t.gift), fresh = eggs.filter(t => !S.album.includes(t.id));
+    if (eggs.length) trip = pick(fresh.length ? fresh : eggs);
+  }
+  const extra = Math.max(0, foods.length - 1);
+  const dur = BASE_DUR[tier] * (1 + 0.1 * extra) * rnd(0.85, 1.15);
+  return { trip: trip.id, tier, extra, luck, dur, start: null, end: null };   // the clock starts when Sam is out of the door
+}
+function startClock() { if (S.travel && !S.travel.end) { S.travel.start = Date.now(); S.travel.end = S.travel.start + (S.travel.dur || 10) * 1000; save(); } }
+function depart() {
+  if (S.travel) return;
+  if (!S.slots.some(id => id && ITEMS[id].cat === 'food')) { stat('nofood'); return; }   // tried to send her out hungry
+  if ((S.parcels || []).length >= MAX_PARCELS) { toast('场景内的未开包裹达到上限！'); return; }
+  S.travel = planTrip(); S.slots = S.slots.map(() => null); stat('out');
+  ui = null;
+  command([...pathTo('floor'), walkTo(SPOT.exit.x, SPOT.exit.y, 'floor'), fn(() => { cat.away = true; leaving = false; startClock(); })]);
+  leaving = true;
+}
+function finishTrip() {
+  const tr = S.travel; S.travel = null; S.trips++; leaving = false;
+  const tp = TRIPS.find(t => t.id === tr.trip).photos || [];
+  const parcel = { trip: tr.trip, v: tp.length > 1 ? Math.floor(Math.random() * tp.length) : 0, items: [], decor: null, opened: false };   // trips with several photos: any of them, repeats included
+  const n = tr.tier + 1 + Math.floor(Math.random() * 2) + tr.extra;          // tier 1: 2-3, tier 2: 3-4, top: 4-5
+  const RAR_BY_TIER = [null, [75, 22, 3], [60, 33, 7], [45, 40, 15]];      // blue · purple · gold, in % per loot item
+  const base = RAR_BY_TIER[tr.tier], rw = [base[0], base[1] + tr.luck * 4, base[2] + tr.luck * 1];     // luck items tilt it a little
+  for (let i = 0; i < n; i++) {
+    const cat_ = weighted([['food', 45], ['carry', 25], ['ticket', 18], ['luck', 12]]);
+    const pool = Object.keys(ITEMS).filter(k => ITEMS[k].cat === cat_);
+    const id = weighted(pool.map(k => [k, rw[ITEMS[k].rar]]));
+    parcel.items.push(id);
+  }
+  const chance = [0, 0.06, 0.12, 0.20][tr.tier] + tr.luck * 0.03;
+  if (Math.random() < chance) {
+    const missing = RARE_DECOR.filter(k => !S.objs.some(o => o.kind === k));
+    if (missing.length) parcel.decor = pick(missing);
+  }
+  if (!parcel.decor && !S.gotDecor && S.trips >= pityAt('decor')) {   // newcomer pity: a decoration by the 10th trip at the latest
+    const missing = RARE_DECOR.filter(k => !S.objs.some(o => o.kind === k));
+    if (missing.length) parcel.decor = pick(missing);
+  }
+  if (parcel.decor) S.gotDecor = true;
+  if (['paopao', 'egg'].includes((TRIPS.find(t => t.id === tr.trip) || {}).kind)) S.gotGold = true;
+  if (Math.random() < 0.45) parcel.bowl = [pick(BOWL_SPECIAL)];          // sometimes something nice for the bowls
+  if (!parcel.items.some(id => ITEMS[id].cat === 'food')) parcel.items.push(pick(['mantou', 'peach']));   // always at least one food, so Sam can always go out again
+  (S.parcels = S.parcels || []).push(parcel);
+  if ((TRIPS.find(t => t.id === tr.trip) || {}).region === 'w') stat('abroad');
+  checkAch(); save();
+  cat.away = false; cat.level = 'floor'; cat.x = SPOT.exit.x; cat.y = SPOT.exit.y;
+  if (S.strayMissed) {                                            // 丢丢 came and went while she was away: sad, but says nothing
+    S.strayMissed = false; save();
+    run([walkTo(SPOT.rug.x, SPOT.rug.y, 'floor'), act('sit', rnd(4, 5), -1, { every: 1.1, fn: () => worry(cat.x + cat.face * 2, cat.y - 42) }), act('idle', 1.5)]);
+  } else if (stray.here && !stray.out)                             // 丢丢 is here: delighted
+    run([walkTo(SPOT.rug.x, SPOT.rug.y, 'floor'), fn(meowSfx), act('meow', null, 1), act('sit', 3.5, stray.x < SPOT.rug.x ? -1 : 1, { every: 0.6, fn: () => heart(cat.x + cat.face * 6, cat.y - 30) })]);
+  else run([walkTo(SPOT.rug.x, SPOT.rug.y, 'floor'), fn(meowSfx), act('meow', null, 1), fn(() => heart(cat.x, cat.y - 30, 'none')), act('sit', 3)]);
+}
+if (S.travel) { cat.away = true; startClock(); }               // reloaded mid-trip (or on the way out): she is gone
+
+// ======================================================================
+// UI state
+// ======================================================================
+let ui = null;                  // null | 'bag' | 'album' | 'photo' | 'decor' | 'parcel'
+let pk = null;                  // parcel opening: { p, phase: 'open'|'card', t, flipT, flipped }
+let info = null;                // item id whose card is open over the bag
+let dInfo = null;               // decoration (room object) whose card is open in decor mode
+let tab = 0, mapWorld = false, photoIdx = 0,  albumScroll = 0, bagScroll = 0;
+const bagMaxScroll = () => Math.max(0, Math.ceil(bagItems().length / 6) * 27 - (H - BAG.gridY - 4));
+let drag = null;                // decor drag: { obj, fromTray, offX, offY, x, y, ok }
+let shakeT = 0;
+
+// ---------- pixel UI primitives ----------
+function R(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
+function rbox(x, y, w, h, fill, edge = P.out) { R(x + 1, y, w - 2, h, edge); R(x, y + 1, w, h - 2, edge); R(x + 1, y + 1, w - 2, h - 2, fill); }
+function panel(x, y, w, h) { rbox(x, y, w, h + 4, P.rose); R(x + 2, y + 2, w - 4, h, P.cream); R(x + 2, y + 2, w - 4, 1, P.white); }
+function label(name, cx, cy) { const im = IMG['t_' + name]; ctx.drawImage(im, Math.round(cx - im.width / 2), Math.round(cy - im.height / 2)); }
+function button(x, y, w, h, name, on, dim) {
+  R(x + 1, y + h, w, 2, P.roseD);
+  rbox(x, y, w, h, on ? P.pinkL : P.cream);
+  R(x + 1, y + 1, w - 2, 1, P.white); R(x + 1, y + h - 3, w - 2, 2, on ? P.pink : P.creamD);
+  if (name) { ctx.globalAlpha = dim ? 0.4 : 1; label(name, x + w / 2, y + h / 2 - 1); ctx.globalAlpha = 1; }
+}
+const DIG = { 0: '111101101101111', 1: '010110010010111', 2: '111001111100111', 3: '111001011001111', 4: '101101111001001', 5: '111100111001111', 6: '111100111101111', 7: '111001010010010', 8: '111101111101111', 9: '111101111001111', '.': '000000000000010' };
+function digits(x, y, s, c = P.out) { ctx.fillStyle = c; for (const ch of String(s)) { const g = DIG[ch]; for (let i = 0; i < 15; i++) if (g[i] === '1') ctx.fillRect(x + i % 3, y + Math.floor(i / 3), 1, 1); x += ch === '.' ? 3 : 4; } }
+function slotBox(x, y, id, locked, n, s = 22) {
+  const border = id ? RARCOL()[ITEMS[id].rar] : P.out;
+  rbox(x, y, s, s, locked ? P.lock : P.creamD, border);
+  R(x + 1, y + 1, s - 2, 1, locked ? P.grey : P.creamDD);
+  if (locked) ctx.drawImage(IMG.i_lock, x + (s - 12) / 2, y + (s - 12) / 2);
+  else if (id) ctx.drawImage(IMG['i_' + id], x + (s - 12) / 2, y + (s - 12) / 2 - 1);
+  if (n) digits(x + s - 4 * String(n).length - 1, y + s - 6, n);
+}
+function dashed(x0, y0, x1, y1, c) { ctx.fillStyle = c; for (let x = x0; x < x1; x += 4) { ctx.fillRect(x, y0, 2, 1); ctx.fillRect(x, y1 - 1, 2, 1); } for (let y = y0; y < y1; y += 4) { ctx.fillRect(x0, y, 1, 2); ctx.fillRect(x1 - 1, y, 1, 2); } }
+const HEART = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
+const WORRY_CLOUD = ['..#########..', '.#.........#.', '#...........#', '#...........#', '#...........#', '#...........#', '#...........#', '.#.........#.', '..####.####..', '......#.#....', '.......#.....'];
+const WORRY_FILL = ['.............', '..#########..', '.###########.', '.###########.', '.###########.', '.###########.', '.###########.', '..#########..', '......#......', '.............'];
+const WORRY_A = ['..####...', '.#....##.', '#..##...#', '#.#..#.#.', '.#.##.#..', '..#...###'];
+const WORRY_B = ['...####..', '.##....#.', '#...##..#', '.#.#..#.#', '..#.##.#.', '###...#..'];
+const NOTE = ['..##', '..#.', '..#.', '###.', '##..'];
+function art(rows, x, y, c) { ctx.fillStyle = c; rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '#') ctx.fillRect(x + i, y + j, 1, 1); })); }
+
+const RARCOL = () => [P.rare, P.purple, P.gold];   // blue · purple · gold
+// ---------- pixel font text ----------
+const FONT = '12px CatRoomPixel', FONT_S = '10px CatRoomPixelS';
+// y is the top of the text. Browsers disagree on where 'top' is (Safari uses the font's ascent, Chrome its em box),
+// so draw on the alphabetic baseline at a fixed distance below y: the same spot on every browser.
+const ASC = { [FONT]: 9.75, [FONT_S]: 7.86 };
+function text(t, x, y, c = P.out, f = FONT) { ctx.font = f; ctx.textBaseline = 'alphabetic'; ctx.fillStyle = c; ctx.fillText(t, Math.round(x), Math.round(y) + (ASC[f] || 9.75)); }
+function wrap(t, width, f = FONT) {
+  ctx.font = f; const lines = []; let line = '';
+  for (const ch of t) {
+    if (ctx.measureText(line + ch).width > width && line && !'，。、！？；：）”’」』…'.includes(ch)) {   // closing marks never start a line
+      const isW = c => /[A-Za-z0-9'’%.\-]/.test(c);                    // an English word or a number like 100% never breaks
+      let w = line.length; if (isW(ch)) while (w > 0 && isW(line[w - 1])) w--;
+      if (isW(ch) && w > 0 && w < line.length) { lines.push(line.slice(0, line[w - 1] === ' ' ? w - 1 : w)); line = line.slice(w) + ch; continue; }
+      const k = line.lastIndexOf(' ');                                  // wrap at the last space when there is one (words, lyric phrases)
+      if (ch !== ' ' && k > 0 && !/[A-Za-z0-9]/.test(line.slice(k + 1))) { lines.push(line.slice(0, k)); line = line.slice(k + 1) + ch; }
+      else if (ch === ' ') { lines.push(line); line = ''; }
+      else if (/[“‘「『]$/.test(line)) { lines.push(line.slice(0, -1)); line = line.slice(-1) + ch; }   // an opening quote never ends a line
+      else { lines.push(line); line = ch; }
+    }
+    else line += ch;
+  }
+  if (line) lines.push(line); return lines;
+}
+const bagItems = () => Object.keys(ITEMS).filter(k => S.inv[k] > 0 && (TABS[tab] === 'all' || ITEMS[k].cat === TABS[tab]))
+  .sort((a, b) => CAT_ORDER.indexOf(ITEMS[a].cat) - CAT_ORDER.indexOf(ITEMS[b].cat) || ITEMS[a].rar - ITEMS[b].rar);
+
+// ---------- layout rects ----------
+const BAR = [{ id: 'bag', x: 30 }, { id: 'decor', x: 72 }, { id: 'album', x: 114 }].map(b => ({ ...b, y: 290, w: 36, h: 19 }));
+const BAG = { y: 128, slotY: 142, goR: [70, 171, 40, 18], tabY: 202, gridY: 224 };
+const ALB = { map: [10, 22, 170, 150], wallY: 174 };
+
+// ======================================================================
+// drawing
+// ======================================================================
+function drawCat() {
+  if (cat.away || cat.hidden) return;
+  const a = ANIM[cat.anim], im = IMG[cat.anim];
+  let f = cat.anim === 'jump' ? cat.frame : Math.floor(cat.t * a.fps);
+  f = a.loop ? f % a.n : Math.min(f, a.n - 1);
+  const x = Math.round(cat.x), y = Math.round(cat.y);
+  ctx.save();
+  if (cat.face < 0) { ctx.translate(x, 0); ctx.scale(-1, 1); ctx.drawImage(im, f * 48, 0, 48, 48, -24, y - 48, 48, 48); }
+  else ctx.drawImage(im, f * 48, 0, 48, 48, x - 24, y - 48, 48, 48);
+  ctx.restore();
+}
+// hi-res pictures laid over pixel sprites (rect in sprite pixels): the bear from the user's flag photo
+const OVER = { o_painting: { img: 'bear_hi', r: [7, 12, 22, 22] }, b_flag: { img: 'bear_hi', r: [10, 3, 19, 19] } };
+function spr(name, x, y, w, h) {
+  const im = IMG[name]; if (!im) return; w = w ?? im.width; h = h ?? im.height;
+  ctx.drawImage(im, x, y, w, h);
+  const ov = OVER[name], hi = ov && IMG[ov.img];
+  if (hi) { const sx = w / im.width, sy = h / im.height; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(hi, x + ov.r[0] * sx, y + ov.r[1] * sy, ov.r[2] * sx, ov.r[3] * sy); ctx.imageSmoothingEnabled = false; }
+}
+function drawObj(o, alpha = 1) {
+  const im = IMG['o_' + o.kind], [ox, oy] = SPR[o.kind];
+  ctx.globalAlpha = alpha; spr('o_' + o.kind, Math.round(o.x + ox), Math.round(o.y + oy));
+  if (o.kind === 'bowls') {                                         // whatever has been put into the bowls
+    if (S.bowl.food !== 'kibble') ctx.drawImage(IMG['wb_' + S.bowl.food], Math.round(o.x) - 22, Math.round(o.y) - 22);
+    if (S.bowl.drink !== 'water') ctx.drawImage(IMG['wb_' + S.bowl.drink], Math.round(o.x) + 2, Math.round(o.y) - 21);
+  }
+  ctx.globalAlpha = 1;
+}
+function footprint(o, x, y, ok) {
+  const r = fpRect(o, x, y), cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2, rx = (r[2] - r[0]) / 2, ry = Math.max(3, (r[3] - r[1]) / 2);
+  ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.fillStyle = ok ? P.okFill : P.noFill; ctx.fill();
+  ctx.lineWidth = 1; ctx.strokeStyle = ok ? P.okEdge : P.noEdge; ctx.stroke();
+}
+function scene() {
+  ctx.save(); ctx.translate(-Math.round(camX), 0);
+  const objs = placedObjs().filter(o => !(drag && drag.obj === o));
+  const catSurf = cat.away ? null : (cat.level === 'loft' ? 'loft' : cat.level === 'tree' ? 'tree' : 'floor');
+  const under = (x, y) => x > LX0 - 4 && x < LX1 + 4 && y < POSTB + 2;
+  const layer = (list, withCat, withStray) => {
+    const flat = list.filter(o => KINDS[o.kind].flat).sort((a, b) => a.y - b.y);
+    flat.forEach(o => drawObj(o));
+    const rest = list.filter(o => !KINDS[o.kind].flat).map(o => [o.y, () => drawObj(o)]);
+    if (withCat) rest.push([cat.y, drawCat]);
+    if (withStray) rest.push([stray.y, drawStray]);
+    rest.sort((a, b) => a[0] - b[0]).forEach(d => d[1]());
+  };
+  ctx.drawImage(IMG.back, WX0, 0);
+  objs.filter(o => o.surf === 'wall').forEach(o => drawObj(o));
+  layer(objs.filter(o => o.surf === 'floor' && under(o.x, o.y)), catSurf === 'floor' && under(cat.x, cat.y), stray.here && under(stray.x, stray.y));
+  ctx.drawImage(IMG.loft, WX0, 0);
+  layer(objs.filter(o => o.surf === 'loft'), catSurf === 'loft');
+  ctx.drawImage(IMG.rail, WX0, 0);
+  if (catSurf === 'tree') drawCat();
+  layer(objs.filter(o => o.surf === 'floor' && !under(o.x, o.y)), catSurf === 'floor' && !under(cat.x, cat.y), stray.here && !under(stray.x, stray.y));
+  drawParcelInRoom();
+  ctx.drawImage(IMG.plants, WX0, 0);
+  for (const p of fx) {
+    if (p.t < 0) continue;
+    if (p.type === 'say') {                                         // Sam's speech bubble, it follows her
+      if (cat.away || cat.hidden) continue;
+      ctx.globalAlpha = Math.min(1, (p.life - p.t) * 2.5); ctx.font = FONT_S;
+      const w = Math.ceil(ctx.measureText(p.text).width) + 8, cx = Math.round(cat.x), bx = cx - Math.round(w / 2), by = Math.round(cat.y) - 54;
+      rbox(bx, by, w, 13, P.white, P.out); R(cx - 2, by + 12, 4, 1, P.white); R(cx - 2, by + 13, 1, 1, P.out); R(cx + 1, by + 13, 1, 1, P.out); R(cx - 1, by + 13, 2, 1, P.white); R(cx - 1, by + 14, 2, 1, P.out);
+      text(p.text, bx + 4, by + 2, P.out, FONT_S); ctx.globalAlpha = 1; continue;
+    }
+    const a = 1 - p.t / p.life; if (a <= 0) continue; ctx.globalAlpha = a;
+    if (p.type === 'heart') { const y = p.y - Math.floor(p.t * 10); art(HEART, p.x - 3, y, P.heart); R(p.x - 2, y + 1, 1, 1, P.white); }
+    else if (p.type === 'key') { R(p.x, p.y - Math.floor(p.t * 8), 2, 1, P.white); }
+    else if (p.type === 'drop') { R(Math.round(p.x + p.vx * p.t), Math.round(p.y + p.vy * p.t + 70 * p.t * p.t), 1, 2, '#8fd0dc'); }
+    else if (p.type === 'steam') { ctx.globalAlpha = a * 0.85; const sx = Math.round(p.x + Math.sin(p.t * 5 + p.ph) * 1.5), sy = Math.round(p.y - p.t * 12); R(sx, sy, 3, 2, P.white); R(sx + 1, sy - 1, 1, 1, P.white); }
+    else if (p.type === 'anger') { const k = 1 + (p.t < 0.15 ? 1 : 0); art(ANGER, p.x - 3 - (k - 1), p.y - Math.floor(p.t * 4), '#d8394a'); if (k > 1) art(ANGER, p.x - 4, p.y - 1, '#ff6a6a'); }
+    else if (p.type === 'worry') {                                   // a fretful scribble in a little white cloud over the head
+      ctx.globalAlpha = Math.min(1, a * 3); const x = p.x - 6, y = p.y - Math.floor(p.t * 3);
+      art(WORRY_CLOUD, x, y, P.out); art(WORRY_FILL, x, y, P.white); art(Math.floor(p.t * 6) % 2 ? WORRY_B : WORRY_A, x + 2, y + 1, P.out);
+    }
+    else art(NOTE, Math.round(p.x + p.dx * p.t), p.y - Math.floor(p.t * 12), p.c);
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+const EDGE = { y: 132, h: 40 };                                   // the little arrows at the screen edges: more room that way
+const edgeAt = (x, y) => y >= EDGE.y && y < EDGE.y + EDGE.h ? (x < 16 && camX > WX0 + 1 ? -1 : x >= W - 16 && camX < WX1 - W - 1 ? 1 : 0) : 0;
+let camGoal = null;
+function drawEdges() {
+  const bob = Math.round(Math.sin(performance.now() / 260) * 1.2), yy = EDGE.y + 16;
+  const one = (rows, x) => { ctx.globalAlpha = 0.85; for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) art(rows, x + dx, yy + dy, P.out); art(rows, x, yy, P.white); ctx.globalAlpha = 1; };
+  if (camX > WX0 + 1) one(ARROW_L, 4 - bob);
+  if (camX < WX1 - W - 1) one(ARROW_R, W - 9 + bob);
+}
+function drawBar() {
+  drawEdges();
+  { const [x, y, w, h] = ACH_BTN; button(x, y, w, h, null, false); ctx.drawImage(IMG.i_trophy, x + 3, y + 2);
+    if (S.achNew) { R(x + w - 3, y - 3, 5, 5, P.out); R(x + w - 2, y - 2, 3, 3, P.red); } }
+  { const [x, y, w, h] = HELP_BTN; button(x, y, w, h, null, false); art(HELP_Q, x + 6, y + 4, P.out); }
+  { const [x, y, w, h] = GAME_BTN, on = !!S.travel, sx = gameShake > 0 ? Math.round(Math.sin(gameShake * 40) * 1.5) : 0;
+    button(x + sx, y, w, h, null, false, !on); ctx.globalAlpha = on ? 1 : 0.45; ctx.drawImage(IMG.i_console, x + sx + 3, y + 2); ctx.globalAlpha = 1; }
+  for (const b of BAR) {
+    const away = b.id === 'bag' && S.travel;
+    const sx = (b.id === 'bag' && shakeT > 0) ? Math.round(Math.sin(shakeT * 40) * 1.5) : 0;
+    button(b.x + sx, b.y, b.w, b.h, b.id, false, away);
+    if (b.id === 'album' && S.newPhoto) { R(b.x + b.w - 3, b.y - 3, 5, 5, P.out); R(b.x + b.w - 2, b.y - 2, 3, 3, P.red); }
+  }
+  if (S.travel) {   // a small trip progress bar under the bag button
+    const k = S.travel.end ? Math.min(1, (Date.now() - S.travel.start) / (S.travel.end - S.travel.start)) : 0;
+    R(31, 312, 34, 3, P.out); R(32, 313, Math.round(32 * k), 1, P.gold);
+  }
+}
+function drawBag() {
+  ctx.fillStyle = 'rgba(60,30,40,.27)'; ctx.fillRect(0, 0, W, H);
+  panel(4, BAG.y, 172, H - BAG.y);
+  R(78, BAG.y + 4, 24, 2, P.creamDD);
+  S.slots.forEach((id, i) => slotBox(10 + i * 27, BAG.slotY, id, slotLocked(i)));
+  const canGo = S.slots.some(id => id && ITEMS[id].cat === 'food');
+  const [gx, gy, gw, gh] = BAG.goR; button(gx, gy, gw, gh, 'go', canGo, !canGo);
+  for (let x = 10; x < 170; x += 4) R(x, 196, 2, 1, P.creamDD);
+  TABS.forEach((t, i) => { const on = i === tab, tx = 10 + i * 32, ty = BAG.tabY - (on ? 2 : 0); rbox(tx, ty, 30, 15, on ? P.pinkL : P.creamD); label(t, tx + 15, ty + 7); });
+  const items = bagItems();
+  const nSlots = Math.max(18, Math.ceil(items.length / 6) * 6);
+  bagScroll = Math.min(bagScroll, bagMaxScroll());
+  ctx.save(); ctx.beginPath(); ctx.rect(6, BAG.gridY - 2, 168, H - BAG.gridY - 2); ctx.clip();
+  for (let k = 0; k < nSlots; k++) { const id = items[k], sy = BAG.gridY + Math.floor(k / 6) * 27 - bagScroll; if (sy > H || sy < BAG.gridY - 27) continue; slotBox(10 + (k % 6) * 27, sy, id || null, false, id ? S.inv[id] : null); }
+  ctx.restore();
+}
+function cardEntry() {
+  if (dInfo) {
+    const d = DECOR[dInfo.kind] || { name: dInfo.kind, rar: 0 }, im = IMG['o_' + dInfo.kind];
+    return { name: d.name, desc: d.desc, rar: d.rar, cat: 'decor', count: null, art: im, artName: 'o_' + dInfo.kind, sprite: true, put: false };
+  }
+  const it = ITEMS[info];
+  return { name: it.name, desc: it.desc, rar: it.rar, cat: it.cat, count: S.inv[info], art: IMG['b_' + info] || null, artName: 'b_' + info, put: true };
+}
+function cardLayout(e) {
+  let s = 1, aw = 32, ah = 32;
+  if (e.sprite) { const m = Math.max(e.art.width, e.art.height); s = m <= 32 ? Math.max(1, Math.floor(32 / m)) : 1; aw = e.art.width * s; ah = e.art.height * s; }
+  const bw = Math.max(38, aw + 6), bh = Math.max(38, ah + 6);
+  const lines = e.desc ? wrap(e.desc, 132, FONT_S) : [];
+  const top = 10 + bh + 10;
+  const h = top + Math.max(2, lines.length) * 12 + (e.put ? 30 : 8), x = 14, w = 152, y = Math.round((H - h) / 2) - 10;
+  return { s, aw, ah, bw, bh, lines, top, h, x, w, y };
+}
+function drawInfo() {
+  const e = cardEntry(), L = cardLayout(e), { x, y, w, h } = L;
+  ctx.fillStyle = 'rgba(40,20,28,.45)'; ctx.fillRect(0, 0, W, H);
+  R(x + 2, y + h + 1, w - 2, 2, P.roseD);
+  rbox(x, y, w, h, P.rose); R(x + 2, y + 2, w - 4, h - 4, P.cream); R(x + 2, y + 2, w - 4, 1, P.white);
+  rbox(x + 8, y + 10, L.bw, L.bh, P.creamD, RARCOL()[e.rar]);
+  if (e.sprite) spr(e.artName, x + 8 + Math.round((L.bw - L.aw) / 2), y + 10 + Math.round((L.bh - L.ah) / 2), L.aw, L.ah);
+  else if (e.art) spr(e.artName, x + 11, y + 13);
+  else ctx.drawImage(IMG['i_' + info], x + 15, y + 17, 24, 24);
+  const nx = x + 8 + L.bw + 8;
+  text(e.name, nx, y + 13);
+  text(CAT_NAME[e.cat], nx, y + 31, P.grey, FONT_S);
+  if (e.count != null) { ctx.font = FONT; text('×' + e.count, x + w - 10 - (ctx.measureText('×' + e.count).width), y + 13, P.grey); }
+  if (L.lines.length) L.lines.forEach((ln, i) => text(ln, x + 10, y + L.top + i * 12, P.out, FONT_S));
+  else { R(x + 10, y + L.top + 4, 120, 3, P.creamD); R(x + 10, y + L.top + 18, 84, 3, P.creamD); }   // copy still to be written
+  if (e.put) { const can = slotFor(info) >= 0; button(x + w - 46, y + h - 26, 38, 18, 'put', can, !can); }
+}
+function polaroid(x, y, w, h, trip, isNew, v) {
+  R(x + 1, y + h, w, 1, P.creamDD); rbox(x - 1, y - 1, w + 2, h + 2, P.white);
+  const px0 = x + 3, py0 = y + 3, px1 = x + w - 3, py1 = y + h - 10;
+  const im = IMG['p_' + trip.id + '_' + (v || 0)];
+  if (im) {                                                     // the whole photo, never cropped
+    ctx.save(); ctx.imageSmoothingEnabled = true;
+    if (trip.scroll) ctx.drawImage(im, 0, 0, im.width, im.width * (py1 - py0) / (px1 - px0), px0, py0, px1 - px0, py1 - py0);   // the long strip: its first frame
+    else { const sc = Math.min((px1 - px0) / im.width, (py1 - py0) / im.height), w = im.width * sc, h = im.height * sc; ctx.drawImage(im, px0 + (px1 - px0 - w) / 2, py0 + (py1 - py0 - h) / 2, w, h); }
+    ctx.restore();
+  } else {
+  R(px0, py0, px1 - px0, py1 - py0, SKY[trip.kind]);
+  for (let i = px0; i < px1; i += 4) R(i, py1 - 10 - ((i * 7 + trip.id) % 4), 3, 10 + ((i * 7 + trip.id) % 4) - 8, col(120, 96, 120));
+  R(px0, py1 - 8, px1 - px0, 8, col(120, 96, 120));
+  R(Math.floor((px0 + px1) / 2) - 1, py0 + 4, 3, py1 - py0 - 12, col(250, 244, 230));
+  }
+  if (trip.kind === 'egg') rainbowTag(x + w - 9, y + h - 8, 6, 5); else R(x + w - 9, y + h - 8, 6, 5, KIND_COL[trip.kind]);
+  R(x + w - 7, y + h - 6, 1, 1, P.white);
+  if (isNew) { ctx.fillStyle = P.gold; for (let k = 0; k < w + 2; k += 3) { ctx.fillRect(x - 1 + k, y - 3, 1, 1); ctx.fillRect(x - 1 + k, y + h + 2, 1, 1); } }
+}
+
+// ---------- album map: official standard maps, pins, pinch-zoom ----------
+// The standard maps cropped to their inner frame; uv = where each city sits on that image, in image pixels (read off the map's own city symbols).
+// At the smallest zoom the map fills the album frame (cover); home = the image point shown in the middle when the view resets.
+const MAPS = {
+  cn: { file: 'img/map/cn.jpg', img: null, iw: 2294, ih: 1835, home: [1147, 917.5],
+    uv: { '上海': [1898.3, 1160.8], '丽江': [1045.5, 1414.2], '乌鲁木齐': [656.0, 576.1], '九江': [1690.2, 1265.6], '佛山': [1592.9, 1586.9], '北京': [1650.5, 782.2], '南京': [1789.3, 1140.9], '南昌': [1682.0, 1311.9], '厦门': [1800.8, 1500.2], '合肥': [1728.3, 1155.9], '呼伦贝尔': [1694.5, 339.1], '嘉兴': [1874.8, 1189.0], '嘉善': [1880.7, 1187.4], '天津': [1681.6, 821.6], '宁波宁海': [1904.9, 1253.7], '安徽': [1728.3, 1155.9], '宜宾': [1229.8, 1333.7], '峨眉': [1179.0, 1288.6], '嵊州': [1878.5, 1243.7], '广州': [1598.6, 1580.3], '廊坊': [1663.1, 800.9], '张北': [1581.3, 732.7], '德阳': [1218.4, 1218.9], '成都': [1206.6, 1240.7], '扬州': [1809.6, 1120.6], '无锡': [1849.1, 1157.6], '沈阳': [1880.5, 656.2], '河北': [1591.1, 879.3], '深圳': [1635.0, 1602.7], '湖州': [1845.6, 1189.7], '珠海': [1612.5, 1618.1], '石家庄': [1591.1, 879.3], '福州': [1842.4, 1417.1], '芜湖': [1777.9, 1173.9], '苏州': [1867.3, 1163.5], '西安': [1394.4, 1070.7], '重庆': [1303.5, 1293.4], '长春': [1920.8, 546.8], '长沙': [1565.8, 1345.9], '阿拉尔': [409.6, 682.8], '陇南': [1240.8, 1111.3], '青岛': [1820.3, 941.0], '香港': [1641.6, 1618.4] } },
+  world: { file: 'img/map/world.jpg', img: null, iw: 2968, ih: 1868, home: [1484, 934],
+    uv: { '伦敦': [465.4, 301.3], '巴黎': [460.7, 334.8], '纽约': [2495.0, 418.0], '新加坡': [1076.0, 922.0], '吉隆坡': [1058.5, 907.0] } },
+};
+const MAP_ZMAX = 8;
+let mview = { z: 1, cx: null, cy: null };
+const curMap = () => MAPS[mapWorld ? 'world' : 'cn'];
+function mapFrame() {                   // image → screen transform for the album map rect
+  const [x0, y0, x1, y1] = ALB.map, m = curMap(), fit = Math.max((x1 - x0) / m.iw, (y1 - y0) / m.ih), s = fit * mview.z;
+  if (mview.cx == null) { [mview.cx, mview.cy] = m.home; }
+  const hw = (x1 - x0) / 2 / s, hh = (y1 - y0) / 2 / s;
+  mview.cx = m.iw / 2 > hw ? Math.max(hw, Math.min(m.iw - hw, mview.cx)) : m.iw / 2;
+  mview.cy = m.ih / 2 > hh ? Math.max(hh, Math.min(m.ih - hh, mview.cy)) : m.ih / 2;
+  const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+  return { s, toS: (u, v) => [mx + (u - mview.cx) * s, my + (v - mview.cy) * s], toI: (x, y) => [mview.cx + (x - mx) / s, mview.cy + (y - my) / s] };
+}
+function resetMapView() { mview = { z: 1, cx: null, cy: null }; }
+function mapPins() {                    // visited places on the current map, grouped by spot, then merged when crowded on screen
+  const F = mapFrame(), m = curMap(), seen = [...new Set(S.album)].map(id => TRIPS.find(t => t.id === id)).filter(t => t && m.uv[t.city] && (mapWorld ? t.region === 'w' : t.region !== 'w'));
+  const bySpot = {};
+  for (const t of seen) (bySpot[m.uv[t.city].join()] = bySpot[m.uv[t.city].join()] || []).push(t);
+  let groups = Object.values(bySpot).map(ts => { const [x, y] = F.toS(...m.uv[ts[0].city]); return { x, y, trips: ts, spots: 1 }; });
+  groups.sort((a, b) => b.trips.length - a.trips.length);
+  const out = [];
+  for (const g of groups) {
+    const near = out.find(o => Math.hypot(o.x - g.x, o.y - g.y) < 9);
+    if (near) { near.trips.push(...g.trips); near.spots++; } else out.push({ ...g, trips: [...g.trips] });
+  }
+  for (const o of out) o.latest = o.trips.reduce((a, b) => S.album.indexOf(a.id) > S.album.indexOf(b.id) ? a : b);
+  return out;
+}
+function drawMap() {
+  const [x0, y0, x1, y1] = ALB.map, m = curMap(), F = mapFrame();
+  rbox(x0 - 1, y0 - 1, x1 - x0 + 2, y1 - y0 + 2, P.paper);
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
+  if (m.img) {
+    const [sx, sy] = F.toS(0, 0); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(m.img, sx, sy, m.iw * F.s, m.ih * F.s); ctx.imageSmoothingEnabled = false;
+  } else {                                                          // placeholder paper grid until the official map image is in
+    ctx.fillStyle = P.grid; const step = 10 * mview.z;
+    const [gx, gy] = F.toS(0, 0);
+    for (let x = gx % step; x < x1; x += step) if (x >= x0) ctx.fillRect(Math.round(x), y0, 1, y1 - y0);
+    for (let y = gy % step; y < y1; y += step) if (y >= y0) ctx.fillRect(x0, Math.round(y), x1 - x0, 1);
+  }
+  for (const p of mapPins()) {
+    const sel = albumCity && p.trips.some(t => albumCity.includes(t.city));
+    ctx.globalAlpha = albumCity && !sel ? 0.35 : 1;
+    const x = Math.round(p.x), y = Math.round(p.y) - (sel ? Math.round(Math.abs(Math.sin(performance.now() / 180)) * 3) : 0), im = IMG['pin_' + p.latest.kind];
+    if (im) ctx.drawImage(im, x - 5, y - 12); else R(x - 2, y - 4, 4, 4, KIND_COL[p.latest.kind]);
+    if (p.trips.length > 1) {                                       // count badge
+      const n = String(p.trips.length), w = n.length * 4 + 3;
+      rbox(x + 3, y - 15, w, 9, p.spots > 1 ? P.gold : P.white, P.out); digits(x + 5, y - 13, n, P.out);
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
+function tapMap(x, y) {
+  const pins = mapPins(); let best = null, bd = 9;
+  for (const p of pins) { const d = Math.hypot(p.x - x, p.y - 5 - y); if (d < bd) { bd = d; best = p; } }
+  if (!best) return false;
+  if (best.spots > 1 && mview.z < MAP_ZMAX) {                       // a crowded spot: zoom in on it
+    const F = mapFrame(), [u, v] = F.toI(best.x, best.y); mview.z = Math.min(MAP_ZMAX, mview.z * 2.2); mview.cx = u; mview.cy = v; return true;
+  }
+  const cities = [...new Set(best.trips.map(t => t.city))];                         // one city: show only its photos (tap again to show all)
+  albumCity = albumCity && albumCity.join() === cities.join() ? null : cities; albumScroll = 0;
+  return true;
+}
+const mapTouch = new Map(); let pinch = null;
+function drawAlbum() {
+  ctx.fillStyle = 'rgba(60,30,40,.35)'; ctx.fillRect(0, 0, W, H);
+  panel(4, 8, 172, H - 8);
+  drawMap();
+  rbox(12, mapWorld ? 8 : 6, 28, mapWorld ? 13 : 15, mapWorld ? P.creamD : P.pinkL); label('cn', 26, mapWorld ? 14 : 13);
+  rbox(42, mapWorld ? 6 : 8, 28, mapWorld ? 15 : 13, mapWorld ? P.pinkL : P.creamD); label('world', 56, mapWorld ? 13 : 14);
+  if (albumCity) { const [cx, cy, cw, ch] = cityChip(); rbox(cx, cy, cw, ch, P.pinkL, P.out); text(chipText(), cx + 5, cy + 3, P.out, FONT_S); art(['#...#', '.#.#.', '..#..', '.#.#.', '#...#'], cx + cw - 9, cy + 5, P.out); }
+  { const [bx, by, bw, bh] = SORT_BTN, t = S.albumSort === 'rar' ? '按稀有度' : '按时间'; rbox(bx, by, bw, bh, P.cream); ctx.font = FONT_S; text(t, bx + Math.round((bw - ctx.measureText(t).width) / 2), by + 3, P.out, FONT_S); }
+  // close
+  button(154, 3, 18, 16, null, false); art(['#....#', '##..##', '.####.', '..##..', '.####.', '##..##', '#....#'], 160, 7, P.out);
+  // photo wall (newest first)
+  ctx.save(); ctx.beginPath(); ctx.rect(8, ALB.wallY - 4, 164, H - ALB.wallY + 4); ctx.clip();
+  const list = shotList();
+  albumScroll = Math.min(albumScroll, albumMax());
+  list.forEach((sh, k) => { const t = TRIPS.find(z => z.id === sh.id), x = 12 + (k % 3) * 54, y = ALB.wallY + Math.floor(k / 3) * 54 - albumScroll; if (y > ALB.wallY - 60 && y < H) polaroid(x, y, 48, 46, t, S.newPhoto && sh === S.shots[S.shots.length - 1], sh.v); if (sh.fav && y > ALB.wallY - 60 && y < H) { art(HEART, x + 2, y + 38, P.out); art(['.#.#.', '#####', '.###.', '..#..'], x + 3, y + 39, P.heart); } });
+  ctx.restore();
+  if (albumMax() > 0) { const th = H - ALB.wallY - 6, bh = Math.max(10, th * th / (th + albumMax())); R(173, ALB.wallY - 2, 2, th, P.creamD); R(173, ALB.wallY - 2 + Math.round((th - bh) * albumScroll / albumMax()), 2, Math.round(bh), P.creamDD); }
+}
+
+// ---------- parcel (loot comes home in a box) + postcard ----------
+const PARCEL = { x: 48, y: 280, gap: 20 };          // foot point of the first parcel; the rest line up to the right
+const MAX_PARCELS = 6;
+let toastT = 0, toastMsg = '';
+// ======================================================================
+// achievements: the trophy at the top left; locked ones show only a silhouette and no condition
+// ======================================================================
+const ACH_BTN = [4, 4, 18, 16], GAME_BTN = [25, 4, 18, 16], HELP_BTN = [158, 4, 18, 16];      // trophy · game console (playable while Sam is away)
+const KIND_NAME = { show: '综艺', biz: '商务时尚', gala: '晚会盛典', fest: '音乐节', paopao: '泡泡岛音乐节', offline: '线下活动', vlog: 'vlog', stream: '直播', egg: '特别彩蛋' };
+const ACH_NAME = { paopao: 'Laure Land', fest: 'Next Stage', offline: '充满电了', gala: '低温蜡烛走起', biz: '女王驾到', show: '抱歉又在吸粉', stream: '新人主播出道', vlog: '分离焦虑' };                      // category trophies with a name of their own; the rest are still placeholders
+const catAch = k => ({ id: 'c_' + k, name: ACH_NAME[k] || KIND_NAME[k] + '全收集', cond: '解锁全部' + KIND_NAME[k] + '回忆', ok: () => TRIPS.filter(t => t.kind === k).every(t => S.album.includes(t.id)) });
+const ACH = [                                                      // easiest first: the everyday ones, then the categories
+  { id: 'pet10', name: '雯压抑', tiers: [10, 25, 50], val: () => S.stats.pet || 0, conds: ['摸Sam十次', '摸Sam二十五次', '摸Sam五十次'] },
+  { id: 'out', name: '守寡启动', tiers: [1, 10, 50], val: () => Math.max(S.stats.out || 0, S.trips || 0), conds: ['送Sam出门一次', '送Sam出门十次', '送Sam出门五十次'] },
+  { id: 'net', name: '戒网瘾', cond: 'Sam在家时点游戏机', ok: () => (S.stats.net || 0) >= 1 },
+  { id: 'game', name: '没戒掉', cond: '玩一次小游戏', ok: () => !!S.ach.net && (S.stats.game || 0) >= 1 },
+  { id: 'angry', name: '小怒一下', cond: '连续多次点击Sam', ok: () => (S.stats.angry || 0) >= 1 },
+  { id: 'diu', name: '丢丢到访', cond: '丢丢第一次来访', ok: () => (S.stats.diu || 0) >= 1 },
+  { id: 'nofood', name: '虐待小猪', cond: '尝试不带吃的让Sam出门', ok: () => (S.stats.nofood || 0) >= 1 },
+  { id: 'cd1', name: '灵魂交融', cond: '让CD机完整播放一首歌曲', ok: () => (S.stats.cd || 0) >= 1 },
+  { id: 'cola5', name: '让孩子喝', cond: '喝遍所有饮料', ok: () => BOWL.drink.slice(1).every(k => S.tasted[k]) },
+  { id: 'eatall', name: '让孩子吃', cond: '吃遍所有吃的', ok: () => BOWL.food.slice(1).every(k => S.tasted[k]) },
+  { id: 'bath5', name: '三天开裂', cond: '让Sam玩五次泡脚桶', ok: () => (S.stats.bath || 0) >= 5 },
+  { id: 'powder5', name: '晚安了晚安粉', cond: '让Sam玩五次晚安粉', ok: () => (S.stats.powder || 0) >= 5 },
+  { id: 'paint5', name: '当代毕加索', cond: '让Sam欣赏五次熊猫挂画', ok: () => (S.stats.paint || 0) >= 5 },
+  { id: 'litter10', name: '神秘出餐口', cond: '让Sam上十次厕所', ok: () => (S.stats.litter || 0) >= 10 },
+  { id: 'pile6', name: '堆积如山', cond: '场景内堆满六个未开包裹', ok: () => (S.parcels || []).length >= 6 },
+  { id: 'abroad', name: '精通六国语言', cond: '第一次去海外', ok: () => (S.stats.abroad || 0) >= 1 },
+  ...['fest', 'offline', 'biz', 'gala', 'show', 'vlog', 'stream', 'paopao'].map(catAch),
+  { id: 'decor', name: '老钱风大平层', cond: '集齐所有家具', ok: () => DECOR_ORDER.every(k => S.objs.some(o => o.kind === k)) },
+  { id: 'egg', name: '沙立活了', cond: '解锁特别彩蛋', ok: () => S.album.includes(113) },
+  { id: 'egg2', name: '浪漫的法国人', cond: '解锁特别彩蛋', ok: () => S.album.includes(114) },
+  { id: 'egg3', name: '到此一游', cond: '解锁特别彩蛋', ok: () => S.album.includes(115) },
+  { id: 'egg4', name: '请奶茶的姐姐', cond: '解锁特别彩蛋', ok: () => S.album.includes(133) },
+  { id: 'egg5', name: '尾声', cond: '解锁特别彩蛋', ok: () => S.album.includes(134) },
+  { id: 'egg6', name: '瓦片归来', cond: '解锁特别彩蛋', ok: () => S.album.includes(135) },
+  { id: 'egg7', name: '爱猫人士', cond: '解锁特别彩蛋', ok: () => S.album.includes(136) },
+  { id: 'egg8', name: 'Studio', cond: '解锁特别彩蛋', ok: () => S.album.includes(137) },
+  { id: 'egg9', name: '从盛夏到初冬', cond: '解锁特别彩蛋', ok: () => S.album.includes(138) },
+  { id: 'allegg', name: '大结果', cond: '集齐全部回忆', ok: () => TRIPS.filter(t => t.kind === 'egg').every(t => S.album.includes(t.id)) },
+];
+let achSel = null;
+S.stats = S.stats || {}; S.ach = S.ach || {};
+setTimeout(() => checkAch(true));
+function stat(k) { S.stats[k] = (S.stats[k] || 0) + 1; checkAch(); save(); }
+const MEDAL_NAME = ['铜', '银', '金'], MEDAL_COL = ['#c98a5a', '#b9c2d0', '#f0c44c'];
+const achTier = a => a.tiers ? (S.achTier[a.id] || 0) : 0;           // bronze / silver / gold achievements: how far along
+const achName = a => a.tiers ? a.name + '（' + MEDAL_NAME[Math.max(0, achTier(a) - 1)] + '）' : a.name;
+const achCond = a => a.tiers ? a.conds[Math.max(0, achTier(a) - 1)] : a.cond;
+S.achTier = S.achTier || {};
+function checkAch(quiet) {
+  for (const a of ACH) if (a.tiers) {
+    const t = a.tiers.filter(v => a.val() >= v).length;
+    if (t > achTier(a)) { S.achTier[a.id] = t; S.ach[a.id] = S.ach[a.id] || Date.now(); S.achNew = true; if (!quiet) { toast('解锁成就【' + achName(a) + '】'); sfx('j_ach', 0.5); } }
+  }
+  for (const a of ACH) if (!a.tiers && !S.ach[a.id] && a.ok()) { S.ach[a.id] = Date.now(); S.achNew = true; if (!quiet) { toast('解锁成就【' + a.name + '】'); sfx('j_ach', 0.5); } }
+  save();
+}
+const ACH_P = { x: 14, y: 24, w: 152, h: 276, cols: 5, gx: 17, gy: 40, step: 29 };
+const achSlot = i => [ACH_P.gx + (i % ACH_P.cols) * ACH_P.step, ACH_P.gy + Math.floor(i / ACH_P.cols) * ACH_P.step];
+function drawAch() {
+  ctx.fillStyle = 'rgba(60,30,40,.35)'; ctx.fillRect(0, 0, W, H);
+  const { x, y, w, h } = ACH_P; panel(x, y, w, h);
+  button(x + w - 20, y - 6, 18, 16, null, false); art(['#....#', '##..##', '.####.', '..##..', '.####.', '##..##', '#....#'], x + w - 14, y - 2, P.out);
+  ACH.forEach((a, i) => {
+    const [sx, sy] = achSlot(i), on = !!S.ach[a.id];
+    rbox(sx, sy, 28, 28, on ? P.cream : P.creamD, achSel === a.id ? P.pink : P.out);
+    ctx.drawImage(IMG['a_' + a.id + (on ? '' : '_s')], sx + 6, sy + 6);
+    if (on && a.tiers) { R(sx + 21, sy + 21, 6, 6, P.out); R(sx + 22, sy + 22, 4, 4, MEDAL_COL[achTier(a) - 1]); }   // a medal in the corner: bronze, silver, gold
+  });
+  const a = ACH.find(z => z.id === achSel);
+  if (a) { const ty = ACH_P.gy + Math.ceil(ACH.length / ACH_P.cols) * ACH_P.step + 4; text(achName(a), x + 14, ty); text(achCond(a), x + 14, ty + 16, P.grey, FONT_S); }
+}
+// ---------- the bowls: tap them to choose what goes in ----------
+const BOWL_P = { x: 14, y: 118, w: 152, h: 142 };
+const BOWL_PUT = [BOWL_P.x + BOWL_P.w - 48, BOWL_P.y + BOWL_P.h - 26, 40, 18];
+const bowlSide = id => BOWL.food.includes(id) ? 'food' : 'drink';
+const bowlCanPut = () => bowlPick && S.bowl[bowlSide(bowlPick)] !== bowlPick && bowlHave(bowlPick) > 0;
+let bowlPick = null, bowlChanged = false;
+const bowlSlot = (side, i) => [BOWL_P.x + 10 + i * 27, BOWL_P.y + (side === 'food' ? 20 : 66)];
+const bowlHave = id => BOWL.food[0] === id || BOWL.drink[0] === id ? Infinity : (S.pantry[id] || 0);
+function drawBowl() {
+  ctx.fillStyle = 'rgba(60,30,40,.35)'; ctx.fillRect(0, 0, W, H);
+  const { x, y, w, h } = BOWL_P; panel(x, y, w, h);
+  button(x + w - 20, y - 6, 18, 16, null, false); art(['#....#', '##..##', '.####.', '..##..', '.####.', '##..##', '#....#'], x + w - 14, y - 2, P.out);
+  text('吃的', x + 10, y + 5, P.out, FONT_S); text('喝的', x + 10, y + 51, P.out, FONT_S);
+  for (const side of ['food', 'drink']) BOWL[side].forEach((id, i) => {
+    const [sx, sy] = bowlSlot(side, i), n = bowlHave(id), cur = S.bowl[side] === id;
+    const sel = bowlPick === id;
+    rbox(sx, sy, 26, 26, P.cream, sel ? P.pink : BOWL_EDGE); if (sel) rbox(sx + 1, sy + 1, 24, 24, P.cream, P.pink);
+    if (cur) { R(sx + 2, sy + 2, 5, 5, P.out); R(sx + 3, sy + 3, 3, 3, P.gold); }                // what is in the bowl now: a small gold dot
+    ctx.globalAlpha = n > 0 || cur ? 1 : 0.35; ctx.drawImage(IMG['w_' + id], sx + 1, sy + 1); ctx.globalAlpha = 1;
+    if (n !== Infinity) { const s = String(n); ctx.font = FONT_S; const tw = Math.ceil(ctx.measureText(s).width); R(sx + 22 - tw, sy + 17, tw + 3, 8, P.cream); text(s, sx + 23 - tw, sy + 16, n ? P.out : P.grey, FONT_S); }
+  });
+  if (bowlPick) { R(x + 8, y + 104, w - 16, 1, P.creamD); text(BOWL_NAME[bowlPick], x + 10, y + 109, P.out, FONT_S); if (BOWL_DESC[bowlPick]) text(BOWL_DESC[bowlPick], x + 10, y + 123, P.grey, FONT_S); }
+  { const [bx, by, bw, bh] = BOWL_PUT, can = bowlCanPut(); button(bx, by, bw, bh, null, false, !can); ctx.font = FONT; ctx.globalAlpha = can ? 1 : 0.45; text('放置', bx + Math.round((bw - ctx.measureText('放置').width) / 2), by + 2); ctx.globalAlpha = 1; }
+}
+function closeBowl() {
+  ui = null; bowlPick = null;
+  if (bowlChanged) { bowlChanged = false; const o = placedObjs().find(z => z.kind === 'bowls'); if (o && !cat.away && !leaving) command(B.obj(o, true)); }   // she comes over to have it
+}
+function tapBowl(x, y) {
+  const { x: px, y: py, w, h } = BOWL_P;
+  if (inBox(x, y, px + w - 20, py - 6, 18, 16) || !inBox(x, y, px, py, w, h)) { closeBowl(); return; }
+  if (inBox(x, y, ...BOWL_PUT)) {                                    // 放置: into the bowl it goes
+    if (!bowlCanPut()) return;
+    const id = bowlPick, side = bowlSide(id), was = S.bowl[side];
+    if (was !== BOWL[side][0]) S.pantry[was] = (S.pantry[was] || 0) + 1;        // swapped out: back on the shelf
+    if (id !== BOWL[side][0]) S.pantry[id]--;
+    S.bowl[side] = id; bowlChanged = true; save(); return;
+  }
+  for (const side of ['food', 'drink']) BOWL[side].forEach((id, i) => { const [sx, sy] = bowlSlot(side, i); if (inBox(x, y, sx, sy, 26, 26)) bowlPick = id; });   // a tap only picks it and shows its line
+}
+// ---------- help: how to play ----------
+const ARROW_L = ['....#', '...##', '..###', '.####', '#####', '.####', '..###', '...##', '....#'];
+const ARROW_R = ARROW_L.map(r => [...r].reverse().join(''));
+const HELP_Q = ['.###.', '#...#', '....#', '...#.', '..#..', '.....', '..#..'];
+const HELP = [
+  '在背包格子里放上食物、随身物品和机票，点出发，Sam就会出门。',
+  '食物决定路程远近，随身物品决定活动类型，机票决定去哪个地区。',
+  '幸运道具让包裹更容易出好东西。',
+  'Sam回家会带回包裹，里面可能开出道具、家具和旅行相片，也许还能开出特别彩蛋哦。',
+  '当Sam在家时，可以尽情地和她互动。',
+  'Sam出门时可以玩游戏机。',
+  '收集相片、和Sam互动，解锁成就！',
+];
+let helpScroll = 0;
+const HELP_P = { x: 8, y: 26, w: 164, h: 284 };
+function drawHelp() {
+  ctx.fillStyle = 'rgba(60,30,40,.35)'; ctx.fillRect(0, 0, W, H);
+  const { x, y, w, h } = HELP_P; panel(x, y, w, h);
+  button(x + w - 20, y - 6, 18, 16, null, false); art(['#....#', '##..##', '.####.', '..##..', '.####.', '##..##', '#....#'], x + w - 14, y - 2, P.out);
+  text('玩法说明', x + 12, y + 10);
+  let ty = y + 30;
+  for (const para of HELP) { R(x + 10, ty + 4, 3, 3, P.rose); for (const ln of wrap(para, w - 28, FONT_S)) { text(ln, x + 17, ty, P.out, FONT_S); ty += 12; } ty += 4; }
+  for (const [bx, by, bw, bh, t] of SAVE_BTNS) { button(bx, by, bw, bh, null, false); ctx.font = FONT; text(t, bx + Math.round((bw - ctx.measureText(t).width) / 2), by + 2); }
+}
+const SAVE_BTNS = [[HELP_P.x + 12, HELP_P.y + HELP_P.h - 26, 66, 16, '导出存档'], [HELP_P.x + HELP_P.w - 78, HELP_P.y + HELP_P.h - 26, 66, 16, '导入存档']];
+// save code: the whole save as text, to carry it to another browser or a new address
+const SAVE_TAG = 'SAMCAT1:';
+function saveCode() { save(); const b = new TextEncoder().encode(JSON.stringify(S)); let bin = ''; for (const c of b) bin += String.fromCharCode(c); return SAVE_TAG + btoa(bin); }
+function readCode(t) {
+  t = (t || '').replace(/\s+/g, ''); if (!t.startsWith(SAVE_TAG)) return null;
+  try { const bin = atob(t.slice(SAVE_TAG.length)), b = Uint8Array.from(bin, c => c.charCodeAt(0)), o = JSON.parse(new TextDecoder().decode(b)); return o && typeof o === 'object' && o.inv ? o : null; } catch (e) { return null; }
+}
+function saveBox(mode) {
+  const box = document.createElement('div'); box.id = 'savebox';
+  box.innerHTML = '<div class="sb"><div class="tt"></div><textarea spellcheck="false"></textarea><div class="msg"></div><div class="row"><button class="b2"></button><button class="b1"></button></div></div>';
+  const tt = box.querySelector('.tt'), ta = box.querySelector('textarea'), msg = box.querySelector('.msg'), b1 = box.querySelector('.b1'), b2 = box.querySelector('.b2');
+  const close = () => box.remove();
+  b2.textContent = mode === 'out' ? '关闭' : '取消'; b2.onclick = close;
+  box.addEventListener('pointerdown', e => { if (e.target === box) close(); });
+  if (mode === 'out') {
+    tt.textContent = '存档码'; ta.value = saveCode(); ta.readOnly = true; b1.textContent = '复制';
+    b1.onclick = () => {
+      ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+      const ok = () => { msg.textContent = '已复制'; };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(ok, () => { try { if (document.execCommand('copy')) ok(); } catch (e) {} });
+      else { try { if (document.execCommand('copy')) ok(); } catch (e) {} }
+    };
+  } else {
+    tt.textContent = '粘贴存档码（会覆盖现在的存档）'; ta.placeholder = SAVE_TAG + '…'; b1.textContent = '导入';
+    b1.onclick = () => {
+      const o = readCode(ta.value); if (!o) { msg.textContent = '存档码不对'; return; }
+      saveLock = true; try { localStorage.setItem('catroom-v4', JSON.stringify(o)); } catch (e) { saveLock = false; msg.textContent = '存档码不对'; return; }
+      location.reload();
+    };
+  }
+  document.body.appendChild(box); if (mode === 'in') ta.focus();
+}
+function tapHelp(x, y) { const { x: px, y: py, w, h } = HELP_P; for (const [bx, by, bw, bh, t] of SAVE_BTNS) if (inBox(x, y, bx, by, bw, bh)) { clk(); saveBox(t === '导出存档' ? 'out' : 'in'); return; } if (inBox(x, y, px + w - 20, py - 6, 18, 16) || !inBox(x, y, px, py, w, h)) ui = null; }
+function tapAch(x, y) {
+  const { x: px, y: py, w, h } = ACH_P;
+  if (inBox(x, y, px + w - 20, py - 6, 18, 16) || !inBox(x, y, px, py, w, h)) { ui = null; return; }
+  ACH.forEach((a, i) => { const [sx, sy] = achSlot(i); if (inBox(x, y, sx, sy, 28, 28)) achSel = S.ach[a.id] ? a.id : null; });
+}
+// ---------- the game console: sam之家 (the family-tree game) opens over the room while Sam is travelling ----------
+let gameShake = 0, sub = null;
+function placeSub() { if (!sub) return; const r = cv.getBoundingClientRect(); Object.assign(sub.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
+// sam之家 runs inside this page (in a shadow root, so its styles and names stay its own) rather than in an iframe:
+// shared links open the game in a frame that may refuse a frame inside it
+let samHomeSrc = null;
+async function mountSamHome(host) {
+  try {
+    if (!samHomeSrc) samHomeSrc = await (await fetch('samhome.html')).text();
+    const doc = new DOMParser().parseFromString(samHomeSrc, 'text/html');
+    const css = [...doc.querySelectorAll('style')].map(x => x.textContent).join('\n')
+      .replace(':root{', ':host{').replace('html,body{height:100%}', '.sb{height:100%}').replace(/(^|\n)body\{/, '$1.sb{');
+    const code = [...doc.querySelectorAll('script')].map(x => x.textContent).join('\n')
+      .replace('document.getElementById(', 'root.getElementById(').replace('document.querySelector(', 'root.querySelector(').replace('document.title = ', '');
+    if (!host.isConnected) return;
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<style>' + css + '</style><div class="sb">' + doc.body.innerHTML.replace(/<script[\s\S]*?<\/script>/g, '') + '</div>';
+    new Function('root', code)(root);
+  } catch (e) {                                              // fall back to the plain frame
+    host.outerHTML = '<iframe src="samhome.html" title="sam之家"></iframe>';
+  }
+}
+function openSamHome() {
+  if (sub) return;
+  sub = document.createElement('div'); sub.id = 'samhome';
+  sub.innerHTML = '<div class="sh"></div><button aria-label="关闭">×</button>';
+  document.body.appendChild(sub); placeSub();
+  sub.querySelector('button').onclick = closeSamHome;
+  mountSamHome(sub.querySelector('.sh'));
+}
+function closeSamHome() { if (sub) { sub.remove(); sub = null; } }
+addEventListener('resize', placeSub);
+function toast(m) { toastMsg = m; toastT = 2.2; }
+function drawToast() {
+  if (toastT <= 0) return;
+  ctx.globalAlpha = Math.min(1, toastT * 3); ctx.font = FONT_S;
+  const w = Math.ceil(ctx.measureText(toastMsg).width) + 16, x = Math.round(W / 2 - w / 2), y = 104;
+  R(x + 2, y + 19, w - 2, 2, P.roseD); rbox(x, y, w, 20, P.cream, P.out);
+  text(toastMsg, x + 8, y + 5, P.out, FONT_S); ctx.globalAlpha = 1;
+}
+function boxArt(x, y, s, lid = 0, lidAlpha = 1, dd = false) {   // kraft box with a pink ribbon (丢丢's: orange, white ribbon, paw print), s = pixel scale, lid = lift in px
+  const b = (px, py, w, h, c) => R(x + px * s, y + py * s, w * s, h * s, c);
+  const KR = dd ? col(240, 158, 84) : col(214, 170, 120), KRL = dd ? col(252, 194, 134) : col(236, 200, 152), KRD = dd ? col(206, 122, 58) : col(176, 132, 88),
+    RB = dd ? col(252, 248, 242) : col(236, 120, 150), RBL = dd ? col(255, 255, 255) : col(250, 170, 190);
+  b(0, 5, 16, 10, P.out); b(1, 6, 14, 8, KR); b(1, 6, 14, 1, KRL); b(1, 13, 14, 1, KRD);
+  b(7, 6, 2, 8, RB); b(7, 6, 1, 8, RBL);
+  if (dd) { b(2, 10, 3, 2, RB); b(2, 8, 1, 1, RB); b(4, 8, 1, 1, RB); b(3, 7, 1, 1, RB); b(11, 10, 3, 2, RB); b(11, 8, 1, 1, RB); b(13, 8, 1, 1, RB); b(12, 7, 1, 1, RB); }
+  const ly = -lid; ctx.globalAlpha = lidAlpha;
+  R(x - s, y + (2 + ly) * s, 18 * s, 4 * s, P.out); R(x, y + (3 + ly) * s, 16 * s, 2 * s, KRL); R(x, y + (4 + ly) * s, 16 * s, 1 * s, KR);
+  R(x + 7 * s, y + (3 + ly) * s, 2 * s, 2 * s, RB);
+  R(x + 4 * s, y + (ly) * s, 3 * s, 2 * s, RB); R(x + 9 * s, y + (ly) * s, 3 * s, 2 * s, RB);   // bow
+  R(x + 5 * s, y + (ly) * s, 1 * s, 1 * s, RBL); R(x + 10 * s, y + (ly) * s, 1 * s, 1 * s, RBL);
+  ctx.globalAlpha = 1;
+}
+function drawParcelInRoom() {
+  if (!S.parcels || !S.parcels.length || ui === 'parcel') return;
+  S.parcels.slice(0, MAX_PARCELS).forEach((pc, i) => {
+    const x = PARCEL.x + i * PARCEL.gap, bob = Math.round(Math.abs(Math.sin(cat.t * 3 + i * 0.9)) * -2);
+    R(x - 7, PARCEL.y - 1, 16, 2, 'rgba(90,50,40,.25)');
+    boxArt(x - 8, PARCEL.y - 15 + bob, 1, 0, 1, !!pc.gift);
+  });
+}
+function openParcel(i = 0) {
+  const p = S.parcels[i];
+  if (!p.opened) {                                  // the loot lands in the bag the moment the box is opened
+    for (const id of p.items) S.inv[id] = (S.inv[id] || 0) + 1;
+    for (const b of p.bowl || []) S.pantry[b] = (S.pantry[b] || 0) + 1;
+    if (p.decor && !S.objs.some(o => o.kind === p.decor)) S.objs.push({ kind: p.decor, x: 0, y: 0, surf: p.decor === 'painting' ? 'wall' : 'floor', placed: false });
+    p.opened = true; save();
+  }
+  pk = { p, phase: 'open', t: 0, flipT: -1, flipped: false }; ui = 'parcel';
+}
+function finishParcel() {
+  const p = pk.p;
+  if (!S.album.includes(p.trip)) S.album.push(p.trip);
+  S.shots.push({ id: p.trip, v: p.v || 0 });
+  checkAch();
+  S.newPhoto = true; S.parcels.splice(S.parcels.indexOf(p), 1); save();
+  pk = null; ui = null;
+}
+const lootOf = p => p.items.map(id => ({ id })).concat((p.bowl || []).map(b => ({ bowl: b })), p.decor ? [{ decor: p.decor }] : []);
+const OPEN_T = { drop: 0.5, shake: 1.2, pop: 1.35, each: 0.28 };
+function openDone() { return pk.t >= OPEN_T.pop + lootOf(pk.p).length * OPEN_T.each + 0.3; }
+function drawParcelOpen() {
+  ctx.fillStyle = 'rgba(40,20,28,.82)'; ctx.fillRect(0, 0, W, H);
+  const t = pk.t, loot = lootOf(pk.p), s = 3, bw = 16 * s;
+  let bx = Math.round(W / 2 - bw / 2), by = 92;
+  if (t < OPEN_T.drop) by = Math.round(-60 + (by + 60) * (1 - Math.pow(1 - t / OPEN_T.drop, 3)));
+  else if (t < OPEN_T.shake) bx += Math.round(Math.sin(t * 46) * 2 * Math.min(1, (t - OPEN_T.drop) * 2));
+  const lid = t < OPEN_T.pop ? 0 : Math.min(22, (t - OPEN_T.pop) * 70);
+  const glow = t >= OPEN_T.pop ? Math.max(0, 1 - (t - OPEN_T.pop) * 1.2) : 0;
+  if (glow > 0) {                                                       // burst of light when the lid pops
+    ctx.globalAlpha = glow * 0.8;
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, r0 = 14, r1 = 30 + (1 - glow) * 30;
+      for (let r = r0; r < r1; r += 2) R(Math.round(W / 2 + Math.cos(a) * r), Math.round(by + 14 + Math.sin(a) * r), 2, 2, P.gold); }
+    ctx.globalAlpha = 1;
+  }
+  boxArt(bx, by, s, lid, t >= OPEN_T.pop ? Math.max(0, 1 - (t - OPEN_T.pop) * 1.6) : 1, !!pk.p.gift);
+  // the loot jumps out one by one and settles into rows
+  const cols = Math.min(5, loot.length), rows = Math.ceil(loot.length / 5), sw = 30;
+  loot.forEach((L, i) => {
+    const t0 = OPEN_T.pop + i * OPEN_T.each; if (t < t0) return;
+    const k = Math.min(1, (t - t0) / 0.35), e = 1 - Math.pow(1 - k, 3);
+    const inRow = Math.min(5, loot.length - Math.floor(i / 5) * 5);
+    const tx = Math.round(W / 2 - inRow * sw / 2 + (i % 5) * sw), ty = 178 + Math.floor(i / 5) * 34;
+    const sx = W / 2 - 13, sy = by + 10;
+    const x = Math.round(sx + (tx - sx) * e), y = Math.round(sy + (ty - sy) * e - Math.sin(e * Math.PI) * 26);
+    const rar = L.bowl ? -1 : L.decor ? (DECOR[L.decor] || {}).rar || 0 : ITEMS[L.id].rar;
+    rbox(x, y, 26, 26, P.cream, L.bowl ? BOWL_EDGE : RARCOL()[rar]);
+    if (L.decor) rainbowFrame(x + 1, y + 1, 24, 24, t);                          // decorations get a rainbow border
+    if (L.decor) { const im = IMG['o_' + L.decor], m = Math.max(im.width, im.height), sc = m <= 22 ? 1 : 22 / m;
+      spr('o_' + L.decor, x + Math.round((26 - im.width * sc) / 2), y + Math.round((26 - im.height * sc) / 2), Math.round(im.width * sc), Math.round(im.height * sc)); }
+    else if (L.bowl) ctx.drawImage(IMG['w_' + L.bowl], x + 1, y + 1, 24, 24);
+    else ctx.drawImage(IMG['i_' + L.id], x + 1, y + 1, 24, 24);
+    if (k >= 1 && rar === 2 && Math.floor(t * 4 + i) % 2 === 0) { R(x - 2, y - 2, 2, 2, P.gold); R(x + 26, y + 26, 2, 2, P.gold); }
+  });
+}
+// polaroid-style photo view shared by the album and the postcard front
+// the photo is never cropped and fills the card to its top, left and right edges; caption and date sit below it.
+// landscape: the card keeps its width; portrait: the card narrows so the photo fits on screen
+// photos taken from other people: whose photo it is (trip id _ photo index: 0 = A, 1 = B)
+const CREDIT = { '9_0': '尚雯婕沉迷站', '9_1': '尚雯婕沉迷站', '13_1': '喵Kou', '15_0': 'Letsclimbthemountaintogether', '18_1': '不爱吃烤牛肠', '31_0': '么诃', '31_1': '尚雯婕的StarRoom', '110_0': '喵Kou',
+  '19_1': '尚雯婕沉迷站', '20_0': 'Letsclimbthemountaintogether', '20_1': '尚雯婕沉迷站', '21_1': '尚雯婕沉迷站', '27_1': '32号留声机', '80_1': '32号留声机', '83_1': '子夜', '91_1': '1ke_jianbao' ,
+  '4_0': '尚雯婕沉迷站', '8_0': '尚雯婕沉迷站', '12_0': '尚雯婕沉迷站', '38_0': '子夜', '51_2': '蓝妹子|尚雯婕', '93_1': '蓝妹子|尚雯婕', '97_0': '1ke_jianbao', '97_5': 'RieslingHert', '97_6': 'RieslingHert', '99_4': '局外紫薯', '101_1': '子夜', '105_0': '子夜', '116_0': '1ke_jianbao', '134_0': 'RieslingHert', '30_2': '尚雯婕沉迷站' };
+const capOf = t => t.caption || (t.city + '·' + KIND_NAME[t.kind] + '·' + t.text);   // no caption written: place · kind · name
+function photoBox(t, v) {
+  const im = IMG['p_' + t.id + '_' + (v || 0)]; if (!im) return { im: null, pw: 136, ph: 98, cw: 138, ch: 170 };
+  const a = im.width / im.height; let pw = 136, ph = Math.round(136 / a);
+  if (ph > 168 && !t.scroll) { ph = 168; pw = Math.round(168 * a); }
+  if (t.scroll) ph = 168;                                            // a long strip of photos: a window that scrolls down it
+  const cap = capOf(t), nl = cap ? Math.min(4, wrap(cap, pw + 2 - 20, FONT_S).length) : 1;   // a narrow photo with a long caption: a taller card
+  return { im, pw, ph, cw: pw + 2, ch: ph + 72 + Math.max(0, nl - 2) * 12, nl };
+}
+const cardH = (t, v) => photoBox(t, v).ch;
+const cardX = (t, v) => Math.round((W - photoBox(t, v).cw) / 2);
+const SCROLL = { wait: 0.9, dur: 16 };
+let photoSeen = { key: null, t0: 0 };
+function photoFront(t, x0, y0, v, st = 0) {
+  const { im, pw, ph, cw, ch, nl } = photoBox(t, v);
+  R(x0 + 2, y0 + ch - 1, cw - 2, 1, P.creamDD); rbox(x0, y0, cw, ch, P.white);
+  const px = x0 + 1, py = y0 + 1;
+  if (im) {
+    ctx.save(); ctx.imageSmoothingEnabled = true;
+    if (t.scroll) { const sh = im.width * ph / pw, k = Math.max(0, Math.min(1, (st - SCROLL.wait) / SCROLL.dur)), e = k * k * (3 - 2 * k);
+      ctx.drawImage(im, 0, (im.height - sh) * e, im.width, sh, px, py, pw, ph); }
+    else ctx.drawImage(im, px, py, pw, ph);
+    ctx.restore(); ctx.imageSmoothingEnabled = false;
+    const cr = CREDIT[t.id + '_' + (v || 0)];
+    if (cr) {                                                  // small, faint credit in the photo's corner (drawn at screen resolution, not pixel font)
+      ctx.save(); ctx.font = '4.5px "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif'; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'right';
+      ctx.globalAlpha = 0.55; ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText('cr@' + cr, px + pw - 2 + 0.3, py + ph - 2 + 0.3);
+      ctx.fillStyle = '#fff'; ctx.fillText('cr@' + cr, px + pw - 2, py + ph - 2); ctx.restore();
+    }
+  } else {
+    R(px, py, pw, ph, SKY[t.kind]);
+    for (const cx of [px + 34, px + 68, px + 102]) for (let yy = py + 6; yy < py + 86; yy++) { const w = Math.floor((yy - py - 6) / 8); R(cx - w, yy, 2 * w + 1, 1, col(255, 248, 244, 0.8)); }
+    for (let i = px; i < px + pw; i += 6) R(i, py + 86 - ((i * 5) % 7), 5, 12 + ((i * 5) % 7), col(120, 96, 120));
+    R(px, py + 92, pw, 6, col(110, 86, 110)); R(px, py, pw, 6, col(80, 60, 84));
+  }
+  R(px, py + ph, pw, 1, P.out);                                                            // a thin line under the photo
+  const by = y0 + ph + 1, tw = cw - 20;
+  const cap = capOf(t);
+  if (cap) wrap(cap, tw, FONT_S).slice(0, 4).forEach((ln, i) => text(ln, x0 + 10, by + 7 + i * 12, P.out, FONT_S));
+  const dy = by + 37 + Math.max(0, (nl || 1) - 2) * 12;                                    // the date sits under however many caption lines there are
+  if (t.kind === 'egg') rainbowTag(x0 + 10, dy, 8, 8); else R(x0 + 10, dy, 8, 8, KIND_COL[t.kind]);
+  R(x0 + 12, dy + 2, 1, 1, P.white);
+  digits(x0 + 22, dy + 2, t.date, P.grey);
+  R(x0 + 10, dy + 18, 38, 2, col(236, 220, 210));                                          // photo credit placeholder
+}
+function postcardBack(x0, y0, H_ = 170, W_ = 138) {
+  R(x0 + 2, y0 + H_ - 1, W_ - 2, 1, P.creamDD); rbox(x0, y0, W_, H_, col(252, 246, 236));
+  R(x0 + 3, y0 + 3, W_ - 6, 1, P.white);
+  const n = Math.floor((W_ - 10) / 13);
+  for (let i = 0; i < n; i++) R(x0 + 6 + i * 13, y0 + 5, 7, 2, i % 2 ? P.rare : P.red);            // airmail border
+  for (let i = 0; i < n; i++) R(x0 + 6 + i * 13, y0 + H_ - 7, 7, 2, i % 2 ? P.rare : P.red);
+  const mid = x0 + Math.round(W_ / 2);
+  R(mid, y0 + 22, 1, H_ - 37, P.creamDD);                                                          // divider
+  for (let i = 0; i < 6; i++) R(x0 + 10, y0 + 38 + i * 16, Math.round((W_ / 2 - 17) * (1 - (i % 3) * 0.15)), 1, P.creamD);   // message lines
+  const sx = x0 + W_ - 34, sy = y0 + 16;                                                         // stamp
+  R(sx, sy, 26, 30, P.out); R(sx + 1, sy + 1, 24, 28, col(250, 214, 222));
+  for (let i = 0; i < 26; i += 3) { R(sx + i, sy - 1, 2, 1, col(252, 246, 236)); R(sx + i, sy + 30, 2, 1, col(252, 246, 236)); }
+  R(sx + 4, sy + 5, 18, 16, col(176, 104, 196)); R(sx + 9, sy + 9, 8, 7, P.white); R(sx + 8, sy + 8, 3, 2, P.white); R(sx + 15, sy + 8, 3, 2, P.white);
+  R(sx + 11, sy + 11, 1, 1, P.out); R(sx + 14, sy + 11, 1, 1, P.out);
+  ctx.strokeStyle = 'rgba(120,80,110,.55)'; ctx.lineWidth = 1;                                    // postmark
+  ctx.beginPath(); ctx.arc(sx - 8, y0 + 34, 11, 0, Math.PI * 2); ctx.stroke();
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.moveTo(sx + 4, y0 + 50 + i * 4); for (let xx = 0; xx <= 24; xx += 4) ctx.lineTo(sx + 4 + xx, y0 + 50 + i * 4 + (xx % 8 ? 1 : -1)); ctx.stroke(); }
+  for (let i = 0; i < 3; i++) R(mid + 7, y0 + 104 + i * 18, W_ / 2 - 15, 1, P.creamD);                      // address lines
+}
+function drawPostcard() {
+  ctx.fillStyle = 'rgba(40,20,28,.82)'; ctx.fillRect(0, 0, W, H);
+  const msg = pk.p.gift ? '丢丢留下了一张相片！' : 'Sam带回来一张旅行相片！'; ctx.font = FONT;
+  text(msg, Math.round(W / 2 - ctx.measureText(msg).width / 2), 34, P.cream);
+  const t = TRIPS.find(z => z.id === pk.p.trip), x0 = cardX(t, pk.p.v), ch = cardH(t, pk.p.v), cw = photoBox(t, pk.p.v).cw, y0 = Math.min(66, H - 4 - ch);
+  let k = 1, front = pk.flipped;
+  if (pk.flipT >= 0) { const f = Math.min(1, pk.flipT / 0.5); k = Math.abs(Math.cos(f * Math.PI)); front = f >= 0.5; }
+  const w = Math.max(1, Math.round(138 * k));
+  const fxs = PHOTO_FX[KIND_RAR[t.kind] || 0], gold = pk.flipped;                                   // every photo gets rays, sparkles, a frame and a flash, coloured by its rarity
+  const rb = fxs.rainbow;                                                                                     // the easter eggs do it in rainbow colours
+  if (gold) goldRays(W / 2, y0 + ch / 2, pk.t, fxs);
+  ctx.save(); ctx.translate(W / 2, 0); ctx.scale(w / 138, 1); ctx.translate(-W / 2, 0);
+  if (front) photoFront(t, x0, y0, pk.p.v, pk.flipped ? pk.t - (pk.revealT || 0) : 0); else postcardBack(x0, y0, ch, cw);
+  ctx.restore();
+  if (gold) {
+    const a = 0.75 + 0.25 * Math.sin(pk.t * 4);
+    ctx.globalAlpha = a;
+    if (rb) rainbowFrame(x0, y0, cw, ch, pk.t);
+    else { ctx.strokeStyle = fxs.frame; ctx.lineWidth = 2; ctx.strokeRect(x0 - 2, y0 - 2, cw + 4, ch + 4); ctx.strokeStyle = fxs.frame2; ctx.lineWidth = 1; ctx.strokeRect(x0 - 3.5, y0 - 3.5, cw + 7, ch + 7); }
+    ctx.globalAlpha = 1;
+    goldSparkles(x0, y0, cw, ch, pk.t, fxs);
+    const f = pk.t - (pk.revealT || 0);
+    if (f < 0.6) { ctx.fillStyle = `rgba(${fxs.flash},${0.85 * (1 - f / 0.6)})`; ctx.fillRect(0, 0, W, H); }
+  }
+}
+const hue = (h, a, l = 66) => `hsla(${((h % 360) + 360) % 360},90%,${l}%,${a})`;
+const RB = ['#ef5b6e', '#f39a4c', '#f4d35e', '#6cc879', '#58a8e8', '#9b7be0'];
+function rainbowTag(x, y, w, h) { for (let i = 0; i < h; i++) R(x, y + i, w, 1, RB[Math.floor(i / h * RB.length)]); }   // a small square in rainbow stripes
+function rainbowFrame(x0, y0, cw, ch, t) {              // a double frame whose colours run round the card
+  const per = 2 * (cw + ch), seg = 6;
+  for (const [d, lw, l] of [[2, 2, 62], [3.5, 1, 82]]) {
+    const x = x0 - d, y = y0 - d, w = cw + 2 * d, h = ch + 2 * d, P2 = 2 * (w + h);
+    ctx.lineWidth = lw;
+    for (let s = 0; s < P2; s += seg) {
+      const e = Math.min(P2, s + seg), pt = u => u < w ? [x + u, y] : u < w + h ? [x + w, y + u - w] : u < 2 * w + h ? [x + w - (u - w - h), y + h] : [x, y + h - (u - 2 * w - h)];
+      ctx.strokeStyle = hue(s / P2 * 360 - t * 120, 1, l); ctx.beginPath(); ctx.moveTo(...pt(s));
+      for (const c of [w, w + h, 2 * w + h]) if (c > s && c < e) ctx.lineTo(...pt(c));
+      ctx.lineTo(...pt(e)); ctx.stroke();
+    }
+  }
+}
+// the photo effect per rarity: blue (normal) · purple (rare: vlog, live) · gold (泡泡岛) · rainbow (easter eggs)
+const PHOTO_FX = [
+  { ray: ['120,170,235', '180,210,245'], glow: '150,195,245', frame: '#6fa0e0', frame2: '#dbe9fb', spark: ['#a9cdf5', '#f4f9ff'], flash: '226,238,255' },
+  { ray: ['185,125,232', '216,182,246'], glow: '200,160,240', frame: '#a978e0', frame2: '#efe1fb', spark: ['#d1b0f5', '#fbf6ff'], flash: '240,228,255' },
+  { ray: ['255,214,110', '255,236,170'], glow: '255,220,120', frame: '#f6c85a', frame2: '#fff3c4', spark: ['#ffe08a', '#fffaf0'], flash: '255,246,214' },
+  { rainbow: true, glow: '255,255,255', flash: '255,255,255' },
+];
+function goldRays(cx, cy, t, fxs) {                      // slowly turning light rays behind the card
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * 0.35);
+  for (let i = 0; i < 12; i++) {
+    ctx.rotate(Math.PI / 6);
+    ctx.fillStyle = fxs.rainbow ? hue(i * 30 + t * 60, i % 2 ? .18 : .12) : `rgba(${fxs.ray[i % 2 ? 0 : 1]},${i % 2 ? .16 : .10})`;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-22, -260); ctx.lineTo(22, -260); ctx.closePath(); ctx.fill();
+  }
+  ctx.restore();
+  const g = ctx.createRadialGradient ? ctx.createRadialGradient(cx, cy, 10, cx, cy, 120) : null;
+  if (g) { const c = fxs.glow; g.addColorStop(0, `rgba(${c},.35)`); g.addColorStop(1, `rgba(${c},0)`); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+}
+const SPARK = ['..#..', '..#..', '##.##', '..#..', '..#..'];
+function goldSparkles(x0, y0, cw, ch, t, fxs) {              // little four-point stars twinkling around the card
+  for (let i = 0; i < 14; i++) {
+    const ph = t * 2.2 + i * 1.7, s = Math.sin(ph); if (s < 0.2) continue;
+    const side = i % 4, r = ((i * 37) % 100) / 100;
+    const x = side === 0 ? x0 - 10 + r * (cw + 16) : side === 1 ? x0 + cw + 4 + (i % 3) * 3 : side === 2 ? x0 - 10 + (1 - r) * (cw + 16) : x0 - 10 - (i % 3) * 3;
+    const y = side === 0 ? y0 - 10 - (i % 3) * 3 : side === 1 ? y0 + r * ch : side === 2 ? y0 + ch + 5 + (i % 3) * 3 : y0 + (1 - r) * ch;
+    ctx.globalAlpha = Math.min(1, (s - 0.2) * 2); art(s > 0.75 ? SPARK : ['.#.', '###', '.#.'], Math.round(x), Math.round(y), fxs.rainbow ? hue(i * 53 + t * 90, 1, 70) : fxs.spark[i % 3 ? 0 : 1]);
+  }
+  ctx.globalAlpha = 1;
+}
+function drawParcelUI() { if (pk.phase === 'open') drawParcelOpen(); else drawPostcard(); }
+function tapParcel() {
+  if (pk.phase === 'open') {
+    if (!openDone()) { pk.t = 99; return; }
+    if (!pk.p.trip) { S.parcels.splice(S.parcels.indexOf(pk.p), 1); save(); pk = null; ui = null; return; }   // 丢丢's gift: just the little things
+    pk.phase = 'card'; pk.t = 0; return;
+  }
+  if (!pk.flipped && pk.flipT < 0) { pk.flipT = 0; sfx('card', 0.7); return; }
+  if (pk.flipped) finishParcel();
+}
+function drawPhoto() {
+  drawAlbum();
+  ctx.fillStyle = 'rgba(40,20,28,.6)'; ctx.fillRect(0, 0, W, H);
+  const list = shotList(), sh = list[photoIdx], t = TRIPS.find(z => z.id === sh.id);
+  const key = sh.id + ':' + sh.v + ':' + photoIdx; if (photoSeen.key !== key) photoSeen = { key, t0: performance.now() };
+  photoFront(t, cardX(t, sh.v), Math.min(57, H - 4 - cardH(t, sh.v)), sh.v, (performance.now() - photoSeen.t0) / 1000);
+  const ARW = ['...##', '..###', '.###.', '###..', '.###.', '..###', '...##'];
+  if (photoIdx > 0) { rbox(1, 128, 16, 26, 'rgba(255,248,244,.85)', P.out); art(ARW, 6, 137, P.out); }
+  if (photoIdx < list.length - 1) { rbox(163, 128, 16, 26, 'rgba(255,248,244,.85)', P.out); art(ARW.map(r => [...r].reverse().join('')), 169, 137, P.out); }
+  const [fx_, fy_, dx_, dy_] = photoCtl(t, sh);
+  rbox(fx_, fy_, 14, 13, sh.fav ? P.pinkL : P.cream, P.out); art(HEART, fx_ + 4, fy_ + 4, sh.fav ? P.heart : P.creamDD);      // favourite
+  if (canDel(sh)) { rbox(dx_, dy_, 14, 13, P.cream, P.out); art(TRASH, dx_ + 4, dy_ + 3, P.grey); }   // delete: only a repeat copy, never a favourite
+  if (delArm === sh) {                                             // are you sure?
+    ctx.fillStyle = 'rgba(40,20,28,.45)'; ctx.fillRect(0, 0, W, H);
+    const { x, y, w, h } = DEL_P; panel(x, y, w, h);
+    ctx.font = FONT; const q = '确定要删除吗？'; text(q, x + Math.round((w - ctx.measureText(q).width) / 2), y + 12);
+    for (const [bx, by, bw, bh, label_] of [DEL_P.yes, DEL_P.no]) { button(bx, by, bw, bh, null, false); ctx.font = FONT; text(label_, bx + Math.round((bw - ctx.measureText(label_).width) / 2), by + 2); }
+  }
+}
+const DEL_P = { x: 30, y: 128, w: 120, h: 62, yes: [42, 160, 44, 17, '确定'], no: [94, 160, 44, 17, '取消'] };
+const canDel = sh => !sh.fav && S.shots.some(o => o !== sh && o.id === sh.id && o.v === sh.v);   // only a repeated photo can be deleted
+const TRASH = ['.###.', '#####', '.....', '#.#.#', '#.#.#', '#.#.#', '.###.'];
+let delArm = null;
+function photoCtl(t, sh) { const x0 = cardX(t, sh.v), y0 = Math.min(57, H - 4 - cardH(t, sh.v)), { cw, ch } = photoBox(t, sh.v); return [x0 + cw - 20, y0 + ch - 19, x0 + cw - 37, y0 + ch - 19]; }
+const DEC = { y: 250, slotY: 258, cols: 5, done: [142, 286, 30, 18] };
+const decorList = () => S.objs.slice().sort((a, b) => DECOR_ORDER.indexOf(a.kind) - DECOR_ORDER.indexOf(b.kind));
+const decorSlot = k => [10 + (k % DEC.cols) * 26, DEC.slotY + Math.floor(k / DEC.cols) * 27 - decScroll];
+let decScroll = 0;                                    // the tray scrolls when there are more than two rows
+const decMaxScroll = () => Math.max(0, Math.ceil(S.objs.length / DEC.cols) * 27 - (H - DEC.slotY - 4));
+const decInClip = y => y >= DEC.y + 4 && y <= H - 4;
+function drawDecor() {
+  ctx.save(); ctx.translate(-Math.round(camX), 0);
+  for (const o of placedObjs()) {
+    if (drag && drag.obj === o) continue;
+    const im = IMG['o_' + o.kind], [ox, oy] = SPR[o.kind];
+    dashed(Math.round(o.x + ox) - 1, Math.round(o.y + oy) - 1, Math.round(o.x + ox) + im.width + 1, Math.round(o.y + oy) + im.height + 1, P.gold);
+  }
+  if (drag && drag.inRoom) { if (!KINDS[drag.obj.kind].wall) footprint(drag.obj, drag.x, drag.y, drag.ok); else { const r = fpRect(drag.obj, drag.x, drag.y); dashed(r[0], r[1], r[2], r[3], drag.ok ? P.okEdge : P.noEdge); } drawObj({ ...drag.obj, x: drag.x, y: drag.y }, 0.75); }
+  ctx.restore();
+  if (drag && drag.moved) {                                         // while dragging: a slim drop strip to put things away
+    panel(4, 286, 172, 30);
+  } else {
+    panel(4, DEC.y, 172, 64);
+    decScroll = Math.min(decScroll, decMaxScroll());
+    ctx.save(); ctx.beginPath(); ctx.rect(6, DEC.y + 4, 134, H - DEC.y - 8); ctx.clip();
+    decorList().forEach((o, k) => {
+      const [x, y] = decorSlot(k), d = DECOR[o.kind] || { rar: 0 };
+      rbox(x, y, 22, 22, P.creamD, RARCOL()[d.rar]);
+      if (drag && drag.obj === o) return;
+      const im = IMG['o_' + o.kind], m = Math.max(im.width, im.height), sc = m <= 20 ? 1 : m <= 40 ? 0.5 : 1 / 3;
+      const w = Math.round(im.width * sc), h = Math.round(im.height * sc);
+      ctx.globalAlpha = o.placed ? 0.4 : 1;
+      spr('o_' + o.kind, x + Math.round((22 - w) / 2), y + Math.round((22 - h) / 2), w, h);
+      ctx.globalAlpha = 1;
+    });
+    ctx.restore();
+    if (decMaxScroll() > 0) { const th = H - DEC.y - 12, bh = Math.max(8, th * th / (th + decMaxScroll())); R(138, DEC.y + 6, 2, th, P.creamD); R(138, DEC.y + 6 + Math.round((th - bh) * decScroll / decMaxScroll()), 2, Math.round(bh), P.creamDD); }
+    button(...DEC.done, 'done', true);
+  }
+  if (drag && !drag.inRoom && drag.moved) { const im = IMG['o_' + drag.obj.kind]; ctx.globalAlpha = 0.8; spr('o_' + drag.obj.kind, Math.round(drag.px - im.width / 2), Math.round(drag.py - im.height / 2)); ctx.globalAlpha = 1; }
+  if (dInfo) drawInfo();
+}
+function frameDraw() {
+  ctx.setTransform(K, 0, 0, K, 0, 0); ctx.imageSmoothingEnabled = false;
+  scene();
+  if (ui === 'decor') { ctx.fillStyle = 'rgba(60,30,40,.12)'; ctx.fillRect(0, 0, W, H); drawDecor(); if (!(drag && drag.moved) && !dInfo) drawEdges(); }
+  else if (ui === 'bag') { drawBag(); if (info) drawInfo(); }
+  else if (ui === 'album') drawAlbum();
+  else if (ui === 'photo') drawPhoto();
+  else if (ui === 'parcel') drawParcelUI();
+  else if (ui === 'ach') drawAch();
+  else if (ui === 'help') drawHelp();
+  else if (ui === 'bowl') { drawBar(); drawBowl(); }
+  else drawBar();
+  drawToast();
+}
+
+// ======================================================================
+// input
+// ======================================================================
+const inBox = (x, y, bx, by, bw, bh) => x >= bx && x < bx + bw && y >= by && y < by + bh;
+function objAt(x, y, surfFilter) {
+  const list = placedObjs().slice().sort((a, b) => b.y - a.y);
+  for (const o of list) { const im = IMG['o_' + o.kind], [ox, oy] = SPR[o.kind]; if (inBox(x, y, o.x + ox, o.y + oy, im.width, im.height) && (!surfFilter || surfFilter(o))) return o; }
+  return null;
+}
+function tapMain(x, y) {
+  if (inBox(x, y, ...GAME_BTN)) { clk(); if (S.travel) { openSamHome(); if (S.ach.net) stat('game'); } else { gameShake = 0.4; stat('net'); } return; }
+  if (inBox(x, y, ...HELP_BTN)) { clk(); ui = 'help'; helpScroll = 0; return; }
+  { const e = edgeAt(x, y); if (e) { clk(); camGoal = camClamp(Math.round(camX / 90) * 90 + e * 180); return; } }
+  if (inBox(x, y, ...ACH_BTN)) { clk(); ui = 'ach'; achSel = null; S.achNew = false; save(); return; }
+  for (const b of BAR) if (inBox(x, y, b.x, b.y, b.w, b.h + 2)) {
+    clk();
+    if (b.id === 'bag') { if (S.travel) shakeT = 0.4; else { ui = 'bag'; } }
+    if (b.id === 'album') { ui = 'album'; albumScroll = 0; albumCity = null; }
+    if (b.id === 'decor') { ui = 'decor'; if (!cat.away) command([...pathTo('tree'), act('sit', 4, 1)]); }
+    return;
+  }
+  x += Math.round(camX);                                          // from here on: room coordinates
+  if (S.parcels) for (let i = 0; i < Math.min(MAX_PARCELS, S.parcels.length); i++) if (inBox(x, y, PARCEL.x + i * PARCEL.gap - 10, PARCEL.y - 19, 20, 22)) { openParcel(i); return; }
+  const onSam = !cat.away && !cat.hidden && Math.abs(x - cat.x) < 14 && y > cat.y - 28 && y < cat.y + 2;
+  if (stray.here && Math.abs(x - stray.x) < 14 && y > stray.y - 26 && y < stray.y + 2 && !(onSam && cat.y > stray.y)) {   // pat 丢丢
+    heart(stray.x + stray.face * 6, stray.y - 28, 'none'); diuSfx();
+    const samCan = !cat.away && !leaving && !cat.hidden, sd = cat.x < stray.x ? -1 : 1;
+    if (!stray.out) { stray.cur = null; stray.q = [sAct('meow', null), sAct('sit', samCan ? rnd(5, 6) : rnd(2, 3), samCan ? sd : undefined, samCan ? { every: 1.2, fn: () => heart(stray.x + stray.face * 5, stray.y - 28, 'diu') } : undefined)]; }
+    if (samCan) command([...goTo('floor', stray.x + sd * 24, Math.max(214, Math.min(288, stray.y))), act('sit', rnd(4, 5), -sd, { every: 0.7, fn: () => heart(cat.x - sd * 6, cat.y - 30) }), act('idle', 1)]);   // Sam runs over to play with her
+    return;
+  }
+  if (cat.away || leaving) return;
+  if (!cat.hidden && Math.abs(x - cat.x) < 14 && y > cat.y - 28 && y < cat.y + 2) {
+    const now = performance.now() / 1000;
+    if (now < angryUntil) { anger(cat.x + cat.face * 4, cat.y - 36); return; }       // still cross: no more petting for now
+    petTaps = petTaps.filter(t => now - t < ANGRY.window).concat(now);
+    if (petTaps.length >= ANGRY.taps && !(cur && cur.isJump)) {   // too many pets in a row: she gets cross, hisses and stalks off
+      petTaps = []; angryUntil = now + ANGRY.cool; stat('angry'); sfx('hiss', 0.55); anger(cat.x + cat.face * 4, cat.y - 36);
+      const away = cat.x < 90 ? rnd(120, 165) : rnd(20, 60);
+      command([act('crouch', 0.5, cat.face), fn(() => anger(cat.x + cat.face * 4, cat.y - 36)), ...goTo('floor', away, rnd(220, 280)), act('sit', rnd(3, 5), cat.x < away ? -1 : 1)]);
+      return;
+    }
+    heart(cat.x + cat.face * 6, cat.y - 30, 'none'); stat('pet');
+    if (cat.anim === 'sleep' || (cur && cur.isJump)) return;
+    petSfx(); command([act('meow', null), act('sit', rnd(2, 4))]); return;
+  }
+  const o = objAt(x, y);
+  if (o && o.kind === 'bowls') { ui = 'bowl'; bowlPick = null; bowlChanged = false; return; }
+  if (o && o.kind === 'gramo') { if (isPlaying(o)) { stopMusic(); return; } playMusic(o); command(B.obj(o, true)); return; }
+  if (o) { sfx('mrrp', 0.5); command(B.obj(o, true)); return; }
+  if (inR(x, y, [6, 112, 84, 206])) { command(B.perch()); return; }
+  if (inR(x, y, LITTER.box)) { sfx('mrrp', 0.5); command(B.litter()); return; }
+  if (y >= 210 && y <= 292) command(goTo('floor', Math.max(-166, Math.min(346, x)), Math.max(214, Math.min(288, y))).concat(act('idle', rnd(3, 5))));
+}
+function tapBag(x, y) {
+  if (y < BAG.y) { ui = null; info = null; return; }
+  for (let i = 0; i < 6; i++) if (inBox(x, y, 10 + i * 27, BAG.slotY, 22, 22)) {
+    if (slotLocked(i)) { shakeT = 0.3; return; }
+    const id = S.slots[i]; if (id) { S.slots[i] = null; S.inv[id] = (S.inv[id] || 0) + 1; save(); } return;
+  }
+  const [gx, gy, gw, gh] = BAG.goR; if (inBox(x, y, gx, gy, gw, gh)) { depart(); return; }
+  for (let i = 0; i < TABS.length; i++) if (inBox(x, y, 10 + i * 32, BAG.tabY - 2, 30, 17)) { tab = i; bagScroll = 0; return; }
+  const items = bagItems();
+  if (y >= BAG.gridY - 2) for (let k = 0; k < items.length; k++) if (inBox(x, y, 10 + (k % 6) * 27, BAG.gridY + Math.floor(k / 6) * 27 - bagScroll, 22, 22)) { info = items[k]; return; }
+}
+function tapInfo(x, y) {
+  const e = cardEntry(), L = cardLayout(e), bx = L.x, by = L.y, w = L.w, h = L.h;
+  if (e.put && inBox(x, y, bx + w - 46, by + h - 26, 38, 20)) {
+    const k = slotFor(info); if (k < 0) { shakeT = 0.3; return; }
+    if (S.slots[k]) S.inv[S.slots[k]] = (S.inv[S.slots[k]] || 0) + 1;   // a fixed slot already holds one: swap it back into the bag
+    S.slots[k] = info; S.inv[info]--; if (!S.inv[info]) delete S.inv[info]; info = null; save(); return;
+  }
+  if (!inBox(x, y, bx, by, w, h)) { info = null; dInfo = null; }
+}
+const SORT_BTN = [126, 155, 44, 14];
+const chipText = () => albumCity.join('、') + ' · ' + shotList().length + '张';
+function cityChip() { ctx.font = FONT_S; const w = Math.min(108, Math.ceil(ctx.measureText(chipText()).width) + 18); return [12, 155, w, 14]; }   // the picked city, tap to show all again                        // photo wall order: by time / by rarity
+function tapAlbum(x, y) {
+  if (albumCity && inBox(x, y, ...cityChip())) { albumCity = null; albumScroll = 0; return; }
+  if (inBox(x, y, ...SORT_BTN)) { S.albumSort = S.albumSort === 'rar' ? 'time' : 'rar'; albumScroll = 0; save(); return; }
+  if (inBox(x, y, 154, 3, 18, 16)) { ui = null; S.newPhoto = false; save(); return; }
+  if (inBox(x, y, 12, 6, 28, 15)) { mapWorld = false; resetMapView(); return; }
+  if (inBox(x, y, 42, 6, 28, 15)) { mapWorld = true; resetMapView(); return; }
+  if (inBox(x, y, ALB.map[0], ALB.map[1], ALB.map[2] - ALB.map[0], ALB.map[3] - ALB.map[1])) { tapMap(x, y); return; }
+  const list = shotList();
+  list.forEach((sh, k) => { const px = 12 + (k % 3) * 54, py = ALB.wallY + Math.floor(k / 3) * 54 - albumScroll; if (inBox(x, y, px, py, 48, 46) && y > ALB.wallY - 4) { photoIdx = k; ui = 'photo'; } });
+}
+function pagePhoto(d) { const n = shotList().length; delArm = null; if (photoIdx + d >= 0 && photoIdx + d < n) photoIdx += d; }
+function tapPhoto(x, y) {
+  const list = shotList(), sh = list[photoIdx], t = TRIPS.find(z => z.id === sh.id), [fx_, fy_, dx_, dy_] = photoCtl(t, sh);
+  if (delArm) {                                                    // the confirm box is open: 确定 deletes, anything else cancels
+    const [bx, by, bw, bh] = DEL_P.yes, del = delArm; delArm = null;
+    if (!inBox(x, y, bx, by, bw, bh)) return;
+    S.shots.splice(S.shots.indexOf(del), 1); save();
+    if (!shotList().length) { albumCity = null; ui = 'album'; return; }
+    photoIdx = Math.min(photoIdx, shotList().length - 1); return;
+  }
+  if (inBox(x, y, fx_, fy_, 14, 13)) { sh.fav = !sh.fav; save(); return; }
+  if (canDel(sh) && inBox(x, y, dx_, dy_, 14, 13)) { delArm = sh; return; }
+  if (x < 20 && photoIdx > 0) pagePhoto(-1); else if (x > 160 && photoIdx < list.length - 1) pagePhoto(1); else ui = 'album';
+}
+addEventListener('keydown', e => { if (ui === 'photo') { if (e.key === 'ArrowLeft') pagePhoto(-1); if (e.key === 'ArrowRight') pagePhoto(1); if (e.key === 'Escape') ui = 'album'; } });
+cv.addEventListener('wheel', e => {
+  if (!booted) return;
+  const [x, y] = toRoom(e);
+  if (ui === 'album' && y > ALB.wallY - 4) { e.preventDefault(); albumScroll = Math.max(0, Math.min(albumMax(), albumScroll + e.deltaY * 0.3)); return; }
+  if (ui === 'bag' && !info && y > BAG.gridY - 2) { e.preventDefault(); bagScroll = Math.max(0, Math.min(bagMaxScroll(), bagScroll + e.deltaY * 0.3)); return; }
+  if (ui === 'photo') { e.preventDefault(); const now = performance.now(); if (now - (window._pw || 0) > 300 && Math.abs(e.deltaX || e.deltaY) > 8) { window._pw = now; pagePhoto((e.deltaX || e.deltaY) > 0 ? 1 : -1); } return; }
+  if (!ui || (ui === 'decor' && y < DEC.y)) { e.preventDefault(); camX = camClamp(camX + (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * 0.4); return; }
+  if (ui === 'decor' && y >= DEC.y) { e.preventDefault(); decScroll = Math.max(0, Math.min(decMaxScroll(), decScroll + e.deltaY * 0.2)); return; }
+  if (ui !== 'album' || !inBox(x, y, ALB.map[0], ALB.map[1], ALB.map[2] - ALB.map[0], ALB.map[3] - ALB.map[1])) return;
+  e.preventDefault(); const F = mapFrame(), p = F.toI(x, y); mview.z = Math.max(1, Math.min(MAP_ZMAX, mview.z * Math.pow(1.0015, -e.deltaY))); const G = mapFrame(), q = G.toI(x, y); mview.cx += p[0] - q[0]; mview.cy += p[1] - q[1];
+}, { passive: false });
+// pointer plumbing: taps vs drags
+let ptr = null;
+function toRoom(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; }
+for (const ev of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(ev, audioOn, { passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && AC) AC.resume().catch(() => {}); });
+cv.addEventListener('pointerdown', e => {
+  if (!booted) return;
+  audioOn();
+  const [x, y] = toRoom(e);
+  if (ui === 'album' && inBox(x, y, ALB.map[0], ALB.map[1], ALB.map[2] - ALB.map[0], ALB.map[3] - ALB.map[1])) {
+    mapTouch.set(e.pointerId, { x, y });
+    if (mapTouch.size === 2) { const [a, b] = [...mapTouch.values()]; pinch = { d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, z0: mview.z }; }
+  }
+  if (mapTouch.size > 1) { if (ptr) ptr.moved = true; cv.setPointerCapture(e.pointerId); return; }
+  camGoal = null;
+  ptr = { x0: x, y0: y, moved: false, cam0: camX, scroll0: albumScroll, bag0: bagScroll, cx0: mview.cx, cy0: mview.cy };
+  cv.setPointerCapture(e.pointerId);
+  if (ui === 'decor' && !dInfo) {
+    if (y >= DEC.y) {
+      ptr.tray = null; ptr.dec0 = decScroll;            // a press in the tray: scroll it, tap for the card, or pull the piece up into the room
+      if (decInClip(y)) decorList().forEach((o, k) => { const [sx, sy] = decorSlot(k); if (inBox(x, y, sx, sy, 22, 22)) ptr.tray = o; });
+      return;
+    }
+    const o = objAt(x + camX, y);
+    if (o) drag = { obj: o, fromTray: false, offX: o.x - x - camX, offY: o.y - y, px: x, py: y, x: o.x, y: o.y, inRoom: true, ok: true };
+  }
+});
+cv.addEventListener('pointermove', e => {
+  if (!booted) return;
+  const [x, y] = toRoom(e);
+  if (mapTouch.has(e.pointerId)) {
+    mapTouch.set(e.pointerId, { x, y });
+    if (mapTouch.size === 2 && pinch) { const [a, b] = [...mapTouch.values()], F = mapFrame(), mid = F.toI((a.x + b.x) / 2, (a.y + b.y) / 2);
+      mview.z = Math.max(1, Math.min(MAP_ZMAX, pinch.z0 * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0)); const G = mapFrame(), mid2 = G.toI((a.x + b.x) / 2, (a.y + b.y) / 2); mview.cx += mid[0] - mid2[0]; mview.cy += mid[1] - mid2[1]; return; }
+    if (ptr && Math.hypot(x - ptr.x0, y - ptr.y0) > 3) { ptr.moved = true; const F = mapFrame(); mview.cx = ptr.cx0 - (x - ptr.x0) / F.s; mview.cy = ptr.cy0 - (y - ptr.y0) / F.s; }
+    return;
+  }
+  if (!ptr) return;
+  if (Math.hypot(x - ptr.x0, y - ptr.y0) > 3) ptr.moved = true;
+  if (ui === 'decor' && 'dec0' in ptr && !drag) {
+    if (y < DEC.y && ptr.tray) { const o = ptr.tray; decScroll = ptr.dec0; drag = { obj: o, fromTray: true, offX: 0, offY: 0, px: x, py: y, inRoom: false, wasPlaced: o.placed }; }
+    else { if (ptr.moved) decScroll = Math.max(0, Math.min(decMaxScroll(), ptr.dec0 - (y - ptr.y0))); return; }
+  }
+  if (drag) {
+    drag.px = x; drag.py = y;
+    if (!ptr.moved) return;
+    drag.moved = true;
+    drag.inRoom = y < 284;
+    if (drag.inRoom) {
+      if (drag.fromTray && !drag.offY) { drag.offY = 14; }
+      drag.x = Math.round(x + camX + drag.offX); drag.y = Math.round(y + drag.offY);
+      drag.ok = canPlace(drag.obj, drag.x, drag.y);
+    }
+  } else if ((!ui || (ui === 'decor' && !dInfo && !('dec0' in ptr))) && ptr.moved) {   // drag across the room to look left and right
+    camX = camClamp(ptr.cam0 - (x - ptr.x0));
+  } else if (ui === 'bag' && !info && ptr.y0 > BAG.gridY) {
+    bagScroll = Math.max(0, Math.min(bagMaxScroll(), ptr.bag0 - (y - ptr.y0)));
+  } else if (ui === 'album' && ptr.y0 > ALB.wallY) {
+    const max = albumMax();
+    albumScroll = Math.max(0, Math.min(max, ptr.scroll0 - (y - ptr.y0)));
+  }
+});
+cv.addEventListener('pointerup', e => {
+  if (!booted) return;
+  const [x, y] = toRoom(e);
+  const wasMap = mapTouch.delete(e.pointerId); if (mapTouch.size < 2) pinch = null;
+  if (wasMap && mapTouch.size > 0) return;
+  if (drag) {
+    const o = drag.obj;
+    if (!ptr.moved) { drag = null; ptr = null; dInfo = o; return; }          // a tap opens the decoration's card
+    if (!drag.inRoom) { if (o.placed && (!drag.fromTray || drag.wasPlaced)) { o.placed = false; save(); } }
+    else if (drag.ok) { o.x = drag.x; o.y = drag.y; o.surf = surfFor(o, drag.x, drag.y); o.placed = true; save(); }
+    drag = null; ptr = null; return;
+  }
+  if (ptr && ptr.moved && ui === 'photo' && Math.abs(x - ptr.x0) > 16 && Math.abs(x - ptr.x0) > Math.abs(y - ptr.y0)) pagePhoto(x < ptr.x0 ? 1 : -1);   // swipe to page
+  if (ptr && !ptr.moved) {
+    if (ui && ui !== 'parcel') clk();
+    if (ui === 'bag') { if (info) tapInfo(x, y); else tapBag(x, y); }
+    else if (ui === 'album') tapAlbum(x, y);
+    else if (ui === 'photo') tapPhoto(x, y);
+    else if (ui === 'parcel') tapParcel();
+    else if (ui === 'ach') tapAch(x, y);
+    else if (ui === 'help') tapHelp(x, y);
+    else if (ui === 'bowl') tapBowl(x, y);
+    else if (ui === 'decor') { if (dInfo) tapInfo(x, y); else if (y < DEC.y && edgeAt(x, y)) camGoal = camClamp(Math.round(camX / 90) * 90 + edgeAt(x, y) * 180); else if (inBox(x, y, ...DEC.done)) { ui = null; run([]); } else if (ptr.tray) dInfo = ptr.tray; }
+    else tapMain(x, y);
+  }
+  ptr = null;
+});
+
+// ======================================================================
+// loop
+// ======================================================================
+let last = 0;
+function tick(ts) {
+  const dt = Math.min(0.05, (ts - last) / 1000 || 0); last = ts;
+  if (drag && drag.moved && drag.inRoom && (drag.px < 14 || drag.px > W - 14)) {
+    const c0 = camX; camX = camClamp(camX + (drag.px < 14 ? -1 : 1) * 110 * dt);
+    if (camX !== c0) { drag.x = Math.round(drag.px + camX + drag.offX); drag.ok = canPlace(drag.obj, drag.x, drag.y); }
+  }
+  if (camGoal != null) { camX += (camGoal - camX) * Math.min(1, dt * 7); if (Math.abs(camGoal - camX) < 0.5) { camX = camGoal; camGoal = null; } }
+  strayTick(dt); purrTick();
+  cat.t += dt; shakeT = Math.max(0, shakeT - dt); gameShake = Math.max(0, gameShake - dt); toastT = Math.max(0, toastT - dt);
+  if (S.travel && S.travel.end && Date.now() >= S.travel.end) finishTrip();
+  if (!cat.away) {
+    if (!cur) { if (!queue.length) queue = chooseNext(); cur = queue.shift(); cur.start(); }
+    if (cur.update(dt)) { cur = null; if (pending) { queue = pending; pending = null; } }
+  }
+  if (bgm && bgm.obj.placed && Math.random() < dt * 2.2) note(bgm.obj.x + 2 + rnd(-6, 6), bgm.obj.y - 30);   // notes float up while a song plays
+  fx.forEach(p => p.t += dt); fx = fx.filter(p => p.t < p.life);
+  if (pk) {
+    pk.t += dt; if (pk.flipT >= 0) { pk.flipT += dt; if (pk.flipT >= 0.5) { pk.flipped = true; pk.flipT = -1; pk.revealT = pk.t;
+      const t = TRIPS.find(z => z.id === pk.p.trip); if (t) sfx(['j_blue', 'j_purple', 'j_gold', 'j_egg'][KIND_RAR[t.kind] || 0], 0.55); } }
+    if (pk.phase === 'open') {
+      if (!pk.popped && pk.t >= OPEN_T.pop) { pk.popped = true; sfx('card', 0.6, 0.8); }
+      const n = Math.min(lootOf(pk.p).length, Math.max(0, Math.floor((pk.t - OPEN_T.pop) / OPEN_T.each) + 1));
+      if (n > (pk.hops || 0)) { pk.hops = n; sfx('click', 0.35, 1.25 + n * 0.06); }   // skipped ahead: one click, not a burst
+    }
+  }
+  frameDraw();
+  requestAnimationFrame(tick);
+}
+function fit() {
+  const s = Math.min(innerWidth / W, innerHeight / H) * 0.98, css = s >= 2 ? Math.floor(s) : s;
+  cv.style.width = W * css + 'px'; cv.style.height = H * css + 'px';
+  K = Math.max(1, Math.ceil(css * (window.devicePixelRatio || 1))); cv.width = W * K; cv.height = H * K;
+}
+addEventListener('resize', fit); fit();
+// the loading bar: everything except the songs is downloaded before the room opens
+const LOAD = { done: 0, total: 0 }; let booted = false;
+const track = p => { LOAD.total++; return Promise.resolve(p).catch(() => {}).then(() => { LOAD.done++; }); };
+const EXTRA = [];
+for (const t of TRIPS) (t.photos || []).forEach((src, v) => EXTRA.push(load('p_' + t.id + '_' + v, src)));
+// official base maps (bzdt.ch.mnr.gov.cn), used whole and unaltered; missing files just keep the placeholder
+for (const [k, m] of Object.entries(MAPS)) if (m.file) EXTRA.push(load('map_' + k, m.file).then(() => { m.img = IMG['map_' + k]; }));
+EXTRA.push(fetch('audio/sfx.mp3?v=3').then(r => r.arrayBuffer()).then(b => { RAW.all = b; }));
+function drawLoading() {
+  if (booted) return;
+  ctx.setTransform(K, 0, 0, K, 0, 0); ctx.fillStyle = '#4a2c33'; ctx.fillRect(0, 0, W, H);
+  const k = LOAD.total ? LOAD.done / LOAD.total : 0, bx = 34, by = 156, bw = 112;
+  ctx.fillStyle = '#2e1a1f'; ctx.fillRect(bx - 1, by - 1, bw + 2, 8); ctx.fillStyle = '#fef0e2'; ctx.fillRect(bx, by, bw, 6);
+  ctx.fillStyle = '#f2a8b0'; ctx.fillRect(bx, by, Math.round(bw * k), 6); ctx.fillStyle = '#fbd3d8'; ctx.fillRect(bx, by, Math.round(bw * k), 1);
+  const s = String(Math.floor(k * 100)); digits(Math.round(W / 2 - s.length * 2), by + 12, s, '#fef0e2');
+  requestAnimationFrame(drawLoading);
+}
+requestAnimationFrame(drawLoading);
+
+const FOODS = ['mantou', 'peach', 'pizza', 'choco', 'duck', 'beerfish'];
+const CARRY = ['flag', 'blanket', 'book', 'mp3', 'leopard', 'suit', 'shades', 'hat'];
+const TICKETS = ['ticket_n', 'ticket_ne', 'ticket_e', 'ticket_c', 'ticket_s', 'ticket_sw', 'ticket_nw', 'ticket_w'];
+const LUCKS = ['phone', 'keyfob', 'bubble'];
+const ICONS = [...FOODS, ...CARRY, ...TICKETS, ...LUCKS, 'lock', 'trophy', 'console'];
+const LABELS = ['bag', 'decor', 'album', 'go', 'all', 'put', 'food', 'carry', 'ticket', 'luck', 'cn', 'world', 'done'];
+Promise.all([
+  ...['back', 'loft', 'rail', 'plants'].map(k => load(k, 'img/' + k + '.png')),
+  ...Object.keys(KINDS).map(k => load('o_' + k, 'img/obj/' + k + '.png')),
+  load('bear_hi', 'img/obj/bear_hi.png'),
+  ...[...BOWL.food, ...BOWL.drink].flatMap(k => [load('w_' + k, 'img/ui/w_' + k + '.png'), load('wb_' + k, 'img/ui/wb_' + k + '.png')]),
+  ...ACH.flatMap(a => [load('a_' + a.id, 'img/ui/a_' + a.id + '.png'), load('a_' + a.id + '_s', 'img/ui/a_' + a.id + '_s.png')]),
+  ...Object.keys(KIND_COL).map(k => load('pin_' + k, 'img/ui/pin_' + k + '.png')),
+  ...Object.keys(ANIM).map(k => load(k, 'img/cat/' + k + '.png')),
+  ...Object.keys(ANIM).map(k => load('d_' + k, 'img/dd/' + k + '.png')),
+  ...ICONS.map(k => load('i_' + k, 'img/ui/i_' + k + '.png')),
+  ...LABELS.map(k => load('t_' + k, 'img/ui/t_' + k + '.png')),
+  ...[...FOODS, ...CARRY, ...TICKETS, ...LUCKS].map(k => load('b_' + k, 'img/ui/b_' + k + '.png')),
+  (typeof FontFace !== 'undefined' ? new FontFace('CatRoomPixel', 'url(font/catroom-pixel.ttf)').load().then(f => document.fonts.add(f)).catch(() => {}) : Promise.resolve()),
+  (typeof FontFace !== 'undefined' ? new FontFace('CatRoomPixelS', 'url(font/catroom-pixel-10.ttf)').load().then(f => document.fonts.add(f)).catch(() => {}) : Promise.resolve()),
+].concat(EXTRA).map(track)).then(() => { booted = true; requestAnimationFrame(tick); prefetchSong(); });
+}
+</script>
+</body>
+</html>
